@@ -21,11 +21,11 @@ def test_solution_distribution_has_no_instance_sdk_or_private_delivery_artifacts
     vite_config = (ROOT / "apps/bifrost-docs/vite.config.ts").read_text()
     readme = (ROOT / "README.md").read_text()
 
-    assert descriptor["version"] == "0.1.3"
+    assert descriptor["version"] == "0.2.0"
     assert descriptor["allow_outbound_access"] is False
     assert "bifrost" not in package["dependencies"]
-    assert package["devDependencies"]["vitest"] == "^4.1.11"
-    assert lockfile_data["packages"][""]["devDependencies"]["vitest"] == "^4.1.11"
+    assert package["devDependencies"]["vitest"] == "^4.1.12"
+    assert lockfile_data["packages"][""]["devDependencies"]["vitest"] == "^4.1.12"
     assert '"node_modules/bifrost"' not in lockfile
     assert "VITE_BIFROST_SOLUTION_ID" in vite_config
     assert "solutionId: import.meta.env.VITE_BIFROST_SOLUTION_ID" in bootstrap
