@@ -76,6 +76,44 @@ Administrator-only migration area. Password records remain metadata/link-only; t
 does not authorize password-value CRUD. Static code presence is not browser, policy,
 or role-QA evidence.
 
+### Indexed text and screenshots
+
+Knowledge stores clean light-Markdown text converted from the stored document
+HTML (`modules/html_text.py`): headings, list items, table rows, and link text
+remain; markup and styling do not. Each inline `bifrost-attachment:` image becomes
+`[Screenshot: ...]` when a description exists, and otherwise a neutral `[Image]`
+placeholder that keeps the author's alt text.
+
+Descriptions come from the platform AI (`ai.complete` with the image and a
+structured `description` / `contains_credential` result) and are produced only
+for documents that already pass the indexing eligibility rules, so restricted,
+archived, and unpublished documents are never sent to a model. An image is
+described only when its `docs-attachments` row is in the same organization,
+unrestricted, not quarantined, without an integrity error, stored in
+`docs-content` (migrated `document_image`) or `docs-attachments` (native editor
+upload), PNG, JPEG, GIF, or WebP by both declared type and file signature, at
+most 3.75 MB, and its bytes match the stored SHA-256. Native uploads have no
+digest at registration; the indexer computes it from the bytes once and records
+it on the attachment row.
+
+`docs-image-descriptions` caches descriptions per organization by image SHA-256
+and uses the same policies as `docs-documents`, because descriptions can contain
+customer details. The secret checks run on the stored HTML and on the final text,
+which covers every description. A description the model flags as showing a
+credential, or that looks secret-shaped, is never cached or indexed: only the flag
+is stored, and the whole document is removed from the index.
+
+Inline syncs (edits, authoring, publication, migration) describe at most two new
+images and stop starting new ones after 25 seconds. Documents still owed
+descriptions are queued in `docs-index-pending`. The `docs_describe_pending_images`
+workflow, scheduled every 15 minutes in `.bifrost/events.yaml`, drains that queue
+across active organizations with a budget of 40 images per run and a 20-minute
+cutoff, then re-syncs each document. A document whose images keep failing is
+dropped from the queue after five failed pickups and stays indexed with
+placeholders. The admin `docs_sync_knowledge_index` page shares a budget of 25
+images. An unreadable or undescribable image never fails a sync or an edit.
+Search re-validation converts HTML without descriptions and never calls the AI.
+
 ### Native authoring
 
 The agent-first authoring path creates and revises organization-scoped,

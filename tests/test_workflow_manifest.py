@@ -62,3 +62,28 @@ def test_audit_and_document_state_are_written_only_by_guarded_workflows() -> Non
     ]
     assert [policy["name"] for policy in documents_table["policies"]] == ["platform_admin_bypass", "docs_tenant_read_unrestricted"]
     assert [policy["name"] for policy in attachments_table["policies"]] == ["platform_admin_bypass", "docs_tenant_read_unrestricted"]
+
+
+def test_image_description_cache_uses_the_document_read_policy() -> None:
+    """Descriptions can contain customer details; they must not be wider than documents."""
+    tables = yaml.safe_load((ROOT / ".bifrost/tables.yaml").read_text())["tables"]
+    by_name = {table["name"]: table for table in tables.values()}
+    descriptions = by_name["docs-image-descriptions"]
+    documents = by_name["docs-documents"]
+
+    assert descriptions["policies"] == documents["policies"]
+    columns = {column["name"] for column in descriptions["schema"]["columns"]}
+    assert {"organization_id", "restricted", "contains_credential", "description"} <= columns
+    assert [policy["name"] for policy in by_name["docs-index-pending"]["policies"]] == ["docs_migration_admin"]
+
+
+def test_pending_image_schedule_targets_the_pickup_workflow() -> None:
+    workflows = yaml.safe_load((ROOT / ".bifrost/workflows.yaml").read_text())["workflows"]
+    events = yaml.safe_load((ROOT / ".bifrost/events.yaml").read_text())["events"]
+    pickup = next(entry for entry in workflows.values() if entry["name"] == "docs_describe_pending_images")
+
+    (source,) = events.values()
+    assert source["source_type"] == "schedule"
+    assert source["overlap_policy"] == "skip"
+    assert [subscription["workflow_id"] for subscription in source["subscriptions"]] == [pickup["id"]]
+    assert pickup["role_names"] == ["Bifrost Docs Administrator"]
