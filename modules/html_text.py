@@ -30,6 +30,7 @@ _BLOCK = frozenset(
         "thead",
     }
 )
+_ROW_TAGS = frozenset({"td", "th", "tr"})
 _PARAGRAPH_BREAK = frozenset({"p", "blockquote", "table", "figure"})
 _HEADINGS = {f"h{level}": level for level in range(1, 7)}
 _VOID = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"})
@@ -113,6 +114,10 @@ class _Converter(HTMLParser):
         if tag == "img":
             self._image(dict(attrs))
             return
+        if self._cell is not None and tag not in _ROW_TAGS:
+            # Block markup inside a cell (paragraphs, lists, line breaks) stays on the row.
+            self._cell.append(" ")
+            return
         if tag == "br":
             if self._cell is not None:
                 self._cell.append(" ")
@@ -165,6 +170,9 @@ class _Converter(HTMLParser):
                 self._skip_depth -= 1
             return
         if self._skip_depth:
+            return
+        if self._cell is not None and tag not in _ROW_TAGS:
+            self._cell.append(" ")
             return
         if tag in {"td", "th"}:
             if self._row is not None and self._cell is not None:

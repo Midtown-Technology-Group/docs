@@ -41,6 +41,22 @@ def test_html_to_text_inlines_descriptions_and_neutral_placeholders() -> None:
     assert attachment_image_refs(html) == ["img-1", "img-2", "img-3"]
 
 
+def test_block_markup_inside_table_cells_stays_on_its_row() -> None:
+    html = (
+        "<table><tbody>"
+        "<tr><td><p>Server</p></td><td><p>vpn.example.test</p><br><ul><li>backup</li></ul></td></tr>"
+        "<tr><td><h3>Port</h3></td><td>443</td></tr>"
+        "</tbody></table><p>After</p>"
+    )
+
+    assert html_to_text(html) == (
+        "| Server | vpn.example.test backup |\n"
+        "| Port | 443 |\n"
+        "\n"
+        "After"
+    )
+
+
 def test_plain_text_passes_through_with_its_lines() -> None:
     assert html_to_text("Line one\n\n\n\n- item  \n") == "Line one\n\n- item"
     assert attachment_image_refs("no images") == []
