@@ -325,6 +325,53 @@ tables:
             - eq:
               - row: restricted
               - false
+  1e21a884-1cce-422f-9fab-c0420ad078cd:
+    id: 1e21a884-1cce-422f-9fab-c0420ad078cd
+    name: docs-image-descriptions
+    description: Per-organization cache of vision-model screenshot descriptions keyed
+      by image SHA-256. Descriptions can contain customer details, so the table uses
+      the document read policy. A description flagged as showing a credential is never
+      stored; only the flag is.
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: sha256
+        type: string
+      - name: restricted
+        type: bool
+      - name: contains_credential
+        type: bool
+      - name: description
+        type: string
+      - name: description_version
+        type: string
+      - name: described_at
+        type: datetime
+    policies:
+    - *id002
+    - *id003
+  f346ef96-eb54-4fef-acde-95e1c4331bc1:
+    id: f346ef96-eb54-4fef-acde-95e1c4331bc1
+    name: docs-index-pending
+    description: Documents whose screenshots still need descriptions; drained by the
+      scheduled pickup workflow.
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: document_id
+        type: string
+      - name: pending_images
+        type: int
+      - name: attempts
+        type: int
+      - name: queued_at
+        type: datetime
+      - name: last_attempt_at
+        type: datetime
+    policies:
+    - *id001
   0dc7d0b8-8c3a-4acd-be55-e2712709813d:
     id: 0dc7d0b8-8c3a-4acd-be55-e2712709813d
     name: docs-attachments

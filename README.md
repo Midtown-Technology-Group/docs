@@ -97,6 +97,14 @@ to your Bifrost instance policy. The agent searches only documentation data that
 caller is authorized to access and excludes passwords, TOTP secrets, integration
 credentials, signed URLs, and protected ciphertext from its context.
 
+Knowledge indexing also uses the platform AI to describe screenshots in
+unrestricted documents, so their menu paths, labels, and messages are searchable.
+The default AI profile must accept image input. The included
+`Bifrost Docs: Describe pending screenshots` schedule runs every 15 minutes and
+describes at most 40 queued images per run; disable that event source to stop
+background descriptions. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+eligibility and credential rules.
+
 ## Security and support
 
 Read [SECURITY.md](SECURITY.md) before reporting a vulnerability. Use the public

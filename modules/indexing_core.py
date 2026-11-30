@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from modules.html_text import html_to_text
+
 
 DOCUMENT_NAMESPACE = "bifrost-docs-documents"
 KEY_PREFIX = "bifrost-docs:documents"
@@ -155,10 +157,28 @@ def _native_ticket_citation(source_refs: Any) -> str:
     return "; ".join(citations)
 
 
+def document_source_html(data: Mapping[str, Any]) -> str:
+    """Return the stored body that indexing converts to text."""
+    return str(data.get("rendered_content") or data.get("content") or "")
+
+
 def project_document(
-    data: Mapping[str, Any], *, organization_id: str, document_id: str
+    data: Mapping[str, Any],
+    *,
+    organization_id: str,
+    document_id: str,
+    image_descriptions: Mapping[str, str] | None = None,
 ) -> IndexDecision:
-    """Return a safe index entry for one scoped document row, or reject it."""
+    """Return a safe index entry for one scoped document row, or reject it.
+
+    The indexed content is clean text converted from the stored HTML.
+    ``image_descriptions`` maps ``bifrost-attachment`` row IDs to vision-model
+    descriptions that replace those images in the text.  The secret checks run
+    on the stored HTML (so markup-only secrets such as a credential in a link
+    still reject the row) and on the final text, which covers every inlined
+    description.  Without descriptions the eligibility result is identical, so
+    search re-validation never needs the AI.
+    """
     target_org = str(organization_id or "").strip()
     row_org = str(data.get("organization_id") or "").strip()
     if not target_org or row_org != target_org:
@@ -182,11 +202,16 @@ def project_document(
     if _contains_sensitive_data(data):
         return IndexDecision(None, "sensitive_data")
 
-    content = str(data.get("rendered_content") or data.get("content") or "").strip()
+    source_html = document_source_html(data).strip()
+    content = html_to_text(source_html, image_descriptions) if source_html else ""
     if not content:
         return IndexDecision(None, "missing_content")
     title = str(data.get("name") or "Untitled document").strip() or "Untitled document"
-    if contains_secret_like_text(content) or contains_secret_like_text(title):
+    if (
+        contains_secret_like_text(source_html)
+        or contains_secret_like_text(content)
+        or contains_secret_like_text(title)
+    ):
         return IndexDecision(None, "sensitive_content")
     citation = f"{_display_source_system(source_system)} document {source_id}: {title}"
     if source_system.casefold() == "bifrost":
