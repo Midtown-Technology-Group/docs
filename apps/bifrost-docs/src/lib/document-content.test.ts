@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractHeadings, looksLikeHtml, splitDocumentContent } from "./document-content";
+import { extractHeadings, hasDocumentContent, looksLikeHtml, splitDocumentContent } from "./document-content";
 
 describe("document content blocks", () => {
   it("isolates fenced mermaid while preserving surrounding text", () => {
@@ -27,5 +27,13 @@ describe("document content blocks", () => {
       { level: 2, text: "Sub section", id: "doc-heading-2-sub-section" },
     ]);
     expect(extractHeadings("No headings here")).toEqual([]);
+  });
+
+
+  it("detects visible text or images without treating empty markup as content", () => {
+    expect(hasDocumentContent("<p>Body</p>")).toBe(true);
+    expect(hasDocumentContent('<img src="bifrost-attachment:a1">')).toBe(true);
+    expect(hasDocumentContent("plain text")).toBe(true);
+    expect(hasDocumentContent("<p> </p><div></div>")).toBe(false);
   });
 });

@@ -51,7 +51,7 @@ import { GlobalKindPage, GlobalPage } from "./pages/GlobalPages";
 import { OrganizationsPage } from "./pages/OrganizationsPage";
 import { SettingsRoutes } from "./pages/SettingsPage";
 import { canPublishNativeDraft, documentMutationRefs, documentUpdatePayload, sourceSyncWarning } from "./lib/editing";
-import { looksLikeHtml } from "./lib/document-content";
+import { hasDocumentContent, looksLikeHtml } from "./lib/document-content";
 import { attachmentLocation, attachmentWorkflowRefs, nativeAttachmentPath, safeAttachmentFileName, type NativeAttachmentParentType } from "./lib/attachment-upload";
 import { draftContentWithoutPendingImages, pendingAttachmentRef, resolvePendingImageRefs } from "./lib/pending-images";
 import { ExportRecoveryPanel } from "./components/ExportRecoveryPanel";
@@ -416,7 +416,7 @@ function NewDocument() {
     }
   }
   const creating = create.loading || updateDraft.loading || ensureGrant.loading || registerAttachment.loading;
-  const dirty = details.dirty || Boolean(title.trim() || content.replace(/<[^>]*>/g, "").trim() || /<img\b/i.test(content) || folderId !== (searchParams.get("folder") ?? ""));
+  const dirty = details.dirty || Boolean(title.trim() || hasDocumentContent(content) || folderId !== (searchParams.get("folder") ?? ""));
   return <DocumentEditorShell htmlOpen={htmlOpen} imageBusy={imageBusy} heading="New draft" title={title} onTitleChange={setTitle} dirty={dirty} saving={creating} saveLabel="Create draft" onSave={() => void saveDraft()} onCancel={() => { const destination = catalogPath("documents", orgId ?? draftOrganizationId); navigate(folderId ? `${destination}${destination.includes("?") ? "&" : "?"}folder=${encodeURIComponent(folderId)}` : destination); }}
     notices={<>{!orgId && <CreationOrganizationField target={target} />}<p className="wiki-editor__note">Drafts stay inside {target.selected?.name || "the selected organization"} until a Bifrost Docs Administrator publishes them.</p>{error && <BfAlert tone="danger" title="Could not create draft">{error}</BfAlert>}</>}
     properties={<><DocumentFolderField organizationId={draftOrganizationId} value={folderId} onValueChange={setFolderId} label="Folder" />{details.editor}</>}

@@ -38,6 +38,13 @@ export function looksLikeHtml(content: string): boolean {
   return /<(p|div|h[1-6]|ul|ol|li|table|thead|tbody|tr|td|th|blockquote|pre|br|hr|img|a|span|strong|em|b|i|u|s|code|figure|section|article|font|sub|sup)(?=[\s>/])/i.test(content);
 }
 
+/** True when content has visible text or an image outside empty markup. */
+export function hasDocumentContent(content: string): boolean {
+  if (/<img\b/i.test(content)) return true;
+  const parsed = new DOMParser().parseFromString(content, "text/html");
+  return Boolean(parsed.body.textContent?.trim());
+}
+
 /**
  * Extract only complete, language-tagged Mermaid fences. All other content
  * remains literal text and is rendered by React without HTML interpretation.
