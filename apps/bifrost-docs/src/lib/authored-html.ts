@@ -4,13 +4,15 @@ import DOMPurify from "dompurify";
 
 import { restrictStyles } from "./document-styles";
 
-function sanitize(html: string) {
-  return DOMPurify.sanitize(html, {
-    USE_PROFILES: { html: true },
-    FORBID_TAGS: ["base", "form", "iframe", "link", "meta", "style"],
-    ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|bifrost-attachment|bifrost-pending):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
-    RETURN_DOM_FRAGMENT: true,
-  });
+function sanitize(html: string): DocumentFragment {
+  return (
+    DOMPurify.sanitize(html, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: ["base", "form", "iframe", "link", "meta", "style"],
+      ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|bifrost-attachment|bifrost-pending):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
+      RETURN_DOM_FRAGMENT: true,
+    }) ?? document.createDocumentFragment()
+  );
 }
 
 export function createAuthoredHtml() {

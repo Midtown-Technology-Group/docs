@@ -980,3 +980,14 @@ workflows:
     access_level: role_based
     role_names: ['Bifrost Docs Reader', 'Bifrost Docs Editor', 'Bifrost Docs Administrator']
     timeout_seconds: 120
+  c321445c-b6c4-4785-bb9a-1da559c3f30b:
+    id: c321445c-b6c4-4785-bb9a-1da559c3f30b
+    name: docs_describe_pending_images
+    path: functions/indexing.py
+    function_name: docs_describe_pending_images
+    type: workflow
+    description: "Describe queued Bifrost Docs screenshots within a bounded budget and re-index their documents."
+    category: Bifrost Docs Administration
+    access_level: role_based
+    role_names: ["Bifrost Docs Administrator"]
+    timeout_seconds: 1800

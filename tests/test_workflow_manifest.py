@@ -91,3 +91,33 @@ def test_asset_upgrade_is_private_and_gates_browser_access() -> None:
     assert set(workflows["docs_upgrade_status"]["role_names"]) == {
         "Bifrost Docs Reader", "Bifrost Docs Editor", "Bifrost Docs Administrator",
     }
+
+
+def test_image_description_cache_uses_the_document_read_policy() -> None:
+    """Descriptions can contain customer details; they must not be wider than documents."""
+    tables = yaml.safe_load((ROOT / ".bifrost/tables.yaml").read_text())["tables"]
+    by_name = {table["name"]: table for table in tables.values()}
+    descriptions = by_name["docs-image-descriptions"]
+    documents = by_name["docs-documents"]
+
+    assert descriptions["policies"] == documents["policies"]
+    columns = {column["name"] for column in descriptions["schema"]["columns"]}
+    assert {"organization_id", "restricted", "contains_credential", "description"} <= columns
+    assert [policy["name"] for policy in by_name["docs-index-pending"]["policies"]] == ["docs_migration_admin"]
+
+
+def test_pending_image_schedule_targets_the_pickup_workflow() -> None:
+    workflows = yaml.safe_load((ROOT / ".bifrost/workflows.yaml").read_text())["workflows"]
+    events = yaml.safe_load((ROOT / ".bifrost/events.yaml").read_text())["events"]
+    pickup = next(entry for entry in workflows.values() if entry["name"] == "docs_describe_pending_images")
+
+    matching = [
+        source for source in events.values()
+        if any(subscription["workflow_id"] == pickup["id"] for subscription in source["subscriptions"])
+    ]
+    assert len(matching) == 1
+    source = matching[0]
+    assert source["source_type"] == "schedule"
+    assert source["overlap_policy"] == "skip"
+    assert [subscription["workflow_id"] for subscription in source["subscriptions"]] == [pickup["id"]]
+    assert pickup["role_names"] == ["Bifrost Docs Administrator"]

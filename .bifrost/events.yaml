@@ -35,3 +35,17 @@ events:
         target_type: workflow
         workflow_id: 3f47517e-89a2-505e-819e-ba17a07e8d43
         is_active: true
+  7f22b6f7-6e69-4a9a-aef3-da4fd4ab2a47:
+    id: 7f22b6f7-6e69-4a9a-aef3-da4fd4ab2a47
+    name: 'Bifrost Docs: Describe pending screenshots'
+    source_type: schedule
+    is_active: true
+    cron_expression: '*/15 * * * *'
+    timezone: UTC
+    schedule_enabled: true
+    overlap_policy: skip
+    subscriptions:
+      - id: 0a41c2b5-8322-4e48-8426-29ab98a2f7bd
+        target_type: workflow
+        workflow_id: c321445c-b6c4-4785-bb9a-1da559c3f30b
+        is_active: true

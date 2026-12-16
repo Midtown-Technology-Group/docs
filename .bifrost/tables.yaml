@@ -2675,3 +2675,124 @@ tables:
         type: string
     policies:
     - *asset003
+  1e21a884-1cce-422f-9fab-c0420ad078cd:
+    id: 1e21a884-1cce-422f-9fab-c0420ad078cd
+    name: docs-image-descriptions
+    description: Per-organization cache of vision-model screenshot descriptions keyed by image SHA-256.
+      Descriptions can contain customer details, so the table uses the document read policy. A description
+      flagged as showing a credential is never stored; only the flag is.
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: sha256
+        type: string
+      - name: restricted
+        type: bool
+      - name: contains_credential
+        type: bool
+      - name: description
+        type: string
+      - name: description_version
+        type: string
+      - name: described_at
+        type: datetime
+    policies:
+    - name: platform_admin_bypass
+      description: Platform administrators may recover and administer Bifrost Docs data.
+      actions:
+      - read
+      - create
+      - update
+      - delete
+      when:
+        user: is_platform_admin
+    - name: docs_tenant_read_unrestricted_by_type
+      description: Restricted records are visible only to Docs administrators. Customer users also need
+        an asset-type grant.
+      actions:
+      - read
+      when:
+        and:
+        - or:
+          - call: has_role
+            args:
+            - Bifrost Docs Reader
+          - call: has_role
+            args:
+            - Bifrost Docs Editor
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator
+        - or:
+          - and:
+            - user: is_provider_org
+            - or:
+              - call: has_role
+                args:
+                - Bifrost Docs Administrator
+              - and:
+                - or:
+                  - not:
+                      in:
+                      - user: user_id
+                      - claims: docs_staff_types_limited
+                  - in:
+                    - documents
+                    - claims: docs_staff_types
+                - or:
+                  - not:
+                      in:
+                      - user: user_id
+                      - claims: docs_staff_orgs_limited
+                  - in:
+                    - row: organization_id
+                    - claims: docs_staff_orgs
+          - and:
+            - eq:
+              - row: organization_id
+              - user: organization_id
+            - in:
+              - documents
+              - claims: docs_allowed_types
+        - or:
+          - eq:
+            - row: restricted
+            - false
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator
+  f346ef96-eb54-4fef-acde-95e1c4331bc1:
+    id: f346ef96-eb54-4fef-acde-95e1c4331bc1
+    name: docs-index-pending
+    description: Documents whose screenshots still need descriptions; drained by the scheduled pickup workflow.
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: document_id
+        type: string
+      - name: pending_images
+        type: int
+      - name: attempts
+        type: int
+      - name: queued_at
+        type: datetime
+      - name: last_attempt_at
+        type: datetime
+    policies:
+    - name: docs_migration_admin
+      description: Only platform administrators or provider Docs administrators operate migrations.
+      actions:
+      - read
+      - create
+      - update
+      - delete
+      when:
+        or:
+        - user: is_platform_admin
+        - and:
+          - user: is_provider_org
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator

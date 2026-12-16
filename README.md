@@ -43,7 +43,11 @@ syncing until you cut over.
   workflows and agents can publish their own tiles; see [docs/DASH_TILES.md](docs/DASH_TILES.md).
 - **Search and agents.** Catalog search works across record types. The **Bifrost
   Documentation Agent** answers from an index of published, unrestricted documents only, and
-  writes drafts that an Editor publishes after confirming. The provider-only **Bifrost Docs
+  writes drafts that an Editor publishes after confirming. Knowledge indexing also uses
+  the platform AI to describe screenshots in unrestricted documents, so menu paths,
+  labels and messages inside them are searchable; the
+  `Bifrost Docs: Describe pending screenshots` schedule drains that queue every 15
+  minutes (disable it to stop background descriptions). The provider-only **Bifrost Docs
   Staff Agent** finds, reviews, edits, renames and archives records across every
   organization in bulk (for example "standardize the names of our Microsoft 365 credentials"),
   showing planned changes before applying them. Its edits are revisioned like any other.
