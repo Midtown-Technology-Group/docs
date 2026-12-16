@@ -30,9 +30,19 @@ export function extractHeadings(html: string): DocumentHeading[] {
   return headings;
 }
 
-/** True when the stored content is HTML rather than plain text. */
+/**
+ * True when the stored content is HTML rather than plain text. Imported content
+ * can be nothing but images or inline markup, so those tags count too.
+ */
 export function looksLikeHtml(content: string): boolean {
-  return /<(p|div|h[1-6]|ul|ol|li|table|blockquote|pre|br|hr)[\s>]/.test(content);
+  return /<(p|div|h[1-6]|ul|ol|li|table|thead|tbody|tr|td|th|blockquote|pre|br|hr|img|a|span|strong|em|b|i|u|s|code|figure|section|article|font|sub|sup)(?=[\s>/])/i.test(content);
+}
+
+/** True when content has visible text or an image outside empty markup. */
+export function hasDocumentContent(content: string): boolean {
+  if (/<img\b/i.test(content)) return true;
+  const parsed = new DOMParser().parseFromString(content, "text/html");
+  return Boolean(parsed.body.textContent?.trim());
 }
 
 /**

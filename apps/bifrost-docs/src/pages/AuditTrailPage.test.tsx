@@ -54,13 +54,13 @@ describe("Audit trail presentation", () => {
   it("shows readable activity with technical identifiers hidden until expanded", async () => {
     render(<AuditTrailPage />);
     const activity = await screen.findByText("Draft updated");
-    const disclosure = activity.closest("details");
+    const disclosure = activity.closest("button");
     expect(disclosure).not.toBeNull();
     expect(screen.queryByText("Policy-scoped")).not.toBeInTheDocument();
-    expect(screen.getByText("document.draft_updated")).not.toBeVisible();
-    expect(screen.getByText(recordId)).not.toBeVisible();
-    expect(screen.getByText(userId)).not.toBeVisible();
-    fireEvent.click(disclosure!.querySelector("summary")!);
+    expect(screen.queryByText("document.draft_updated")).not.toBeInTheDocument();
+    expect(screen.queryByText(recordId)).not.toBeInTheDocument();
+    expect(screen.queryByText(userId)).not.toBeInTheDocument();
+    fireEvent.click(disclosure!);
     expect(screen.getByText("document.draft_updated")).toBeVisible();
     expect(screen.getByText(recordId)).toBeVisible();
     expect(screen.getByText(userId)).toBeVisible();
@@ -85,7 +85,7 @@ describe("Audit trail presentation", () => {
     expect(await screen.findByText("Configuration safety check completed")).toBeVisible();
     expect(screen.getAllByText("Alex Example").some(node => node.closest("td") && !node.closest("details"))).toBe(true);
     expect(screen.getByText("Reviewed the network configuration")).toBeVisible();
-    expect(screen.getByText("configuration.safety_check_completed")).not.toBeVisible();
+    expect(screen.queryByText("configuration.safety_check_completed")).not.toBeInTheDocument();
   });
 
   it("keeps organization names in the global audit list without showing raw organization IDs", async () => {
@@ -106,7 +106,7 @@ describe("Audit trail presentation", () => {
   it("accepts human event words and resets pagination while retaining organization scope", async () => {
     mocks.query.mockResolvedValue({ table_id: "audit-table", documents: [record], total: 100 });
     render(<AuditTrailPage />);
-    await screen.findByText("document.draft_updated");
+    await screen.findByText("Draft updated");
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(mocks.query).toHaveBeenLastCalledWith("docs-audit-events", expect.objectContaining({ offset: 50 })));
     fireEvent.change(screen.getByRole("textbox", { name: "Filter events" }), { target: { value: "draft updated" } });
@@ -115,9 +115,31 @@ describe("Audit trail presentation", () => {
 
   it("uses the SDK's supported substring filter for partial event names", async () => {
     render(<AuditTrailPage />);
-    await screen.findByText("document.draft_updated");
+    await screen.findByText("Draft updated");
     fireEvent.change(screen.getByRole("textbox", { name: "Filter events" }), { target: { value: "updated" } });
     await waitFor(() => expect(mocks.query).toHaveBeenLastCalledWith("docs-audit-events", expect.objectContaining({ where: { organization_id: "org-a", event_type: { contains: "updated" } } })));
+  });
+
+  it("sorts supported audit fields on the server and resets pagination without broadening scope", async () => {
+    mocks.query.mockResolvedValue({ table_id: "audit-table", documents: [record], total: 100 });
+    render(<AuditTrailPage />);
+    await screen.findByText("Draft updated");
+
+    expect(mocks.query).toHaveBeenLastCalledWith("docs-audit-events", expect.objectContaining({ where: { organization_id: "org-a" }, order_by: "occurred_at", order_dir: "desc", offset: 0 }));
+    expect(screen.getByRole("columnheader", { name: "Occurred" })).toHaveAttribute("aria-sort", "descending");
+    expect(screen.getByRole("columnheader", { name: "Actor" }).querySelector("button")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(mocks.query).toHaveBeenLastCalledWith("docs-audit-events", expect.objectContaining({ offset: 50 })));
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    await waitFor(() => expect(mocks.query).toHaveBeenLastCalledWith("docs-audit-events", expect.objectContaining({ where: { organization_id: "org-a" }, order_by: "event_type", order_dir: "asc", offset: 0 })));
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    await waitFor(() => expect(mocks.query).toHaveBeenLastCalledWith("docs-audit-events", expect.objectContaining({ where: { organization_id: "org-a" }, order_by: "event_type", order_dir: "desc", offset: 0 })));
+
+    fireEvent.click(screen.getByRole("button", { name: "Occurred" }));
+    await waitFor(() => expect(mocks.query).toHaveBeenLastCalledWith("docs-audit-events", expect.objectContaining({ where: { organization_id: "org-a" }, order_by: "occurred_at", order_dir: "asc", offset: 0 })));
   });
 
   it("distinguishes a filter with no matches from an organization with no activity", async () => {
@@ -134,7 +156,7 @@ describe("Audit trail presentation", () => {
   it("removes expanded identifiers when the audit subscription loses access", async () => {
     render(<AuditTrailPage />);
     const activity = await screen.findByText("Draft updated");
-    fireEvent.click(activity.closest("summary")!);
+    fireEvent.click(activity.closest("button")!);
     expect(screen.getByText(recordId)).toBeVisible();
     await waitFor(() => expect(mocks.subscribe).toHaveBeenCalled());
     mocks.query.mockRejectedValue(new Error("403 access denied"));
@@ -147,7 +169,7 @@ describe("Audit trail presentation", () => {
   it("keeps an expanded event readable while a realtime refresh is pending", async () => {
     render(<AuditTrailPage />);
     const activity = await screen.findByText("Draft updated");
-    fireEvent.click(activity.closest("summary")!);
+    fireEvent.click(activity.closest("button")!);
     await waitFor(() => expect(mocks.subscribe).toHaveBeenCalled());
     let release: ((value: { table_id: string; documents: typeof record[]; total: number }) => void) | undefined;
     mocks.query.mockImplementation(() => new Promise(resolve => { release = resolve; }));

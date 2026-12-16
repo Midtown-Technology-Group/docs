@@ -1,7 +1,7 @@
-.docs-shell { --docs-rail-width: 248px; position: relative; display: grid; grid-template-columns: var(--docs-rail-width) minmax(0, 1fr); grid-template-rows: 57px minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; background: var(--bf-canvas); color: var(--bf-ink); font-family: var(--bf-font-sans); }
+.docs-shell { --docs-rail-width: 248px; position: relative; display: grid; grid-template-columns: var(--docs-rail-width) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); --docs-header-height: 57px; height: 100%; min-height: 0; overflow: hidden; background: var(--bf-canvas); color: var(--bf-ink); font-family: var(--bf-font-sans); }
 .docs-shell:has(.docs-shell__sidebar[data-collapsed="true"]) { --docs-rail-width: 64px; }
 .docs-shell button, .docs-shell input { font-family: var(--bf-font-sans); }
-.docs-shell__header { z-index: 45; grid-column: 2; grid-row: 1; min-width: 0; height: 57px; flex-wrap: nowrap !important; border-color: var(--bf-line) !important; background: var(--bf-paper) !important; color: var(--bf-ink) !important; font-family: var(--bf-font-sans) !important; }
+.docs-shell__header { z-index: 45; grid-column: 2; grid-row: 1; min-width: 0; min-height: 57px; flex-wrap: nowrap !important; border-color: var(--bf-line) !important; background: var(--bf-paper) !important; color: var(--bf-ink) !important; font-family: var(--bf-font-sans) !important; }
 .docs-shell__header .bfh-link, .docs-shell__header .bfh-trigger, .docs-shell__header .bfh-item { font-family: var(--bf-font-sans) !important; }
 .docs-shell__header .bfh-link, .docs-shell__header .bfh-trigger { color: var(--bf-muted) !important; }
 .docs-shell__header .bfh-link:hover, .docs-shell__header .bfh-trigger:hover { background: var(--bf-cool) !important; color: var(--bf-ink) !important; }
@@ -9,7 +9,9 @@
 .docs-shell__header .bfh-item { color: var(--bf-ink) !important; }
 .docs-shell__header .bfh-item:hover { background: var(--bf-cool) !important; }
 .docs-shell__header-action { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.docs-shell__menu-button { display: none; }
+/* Phones open the content sidebar from the page, not the header (the SDK owns the header menu). */
+.docs-shell__browse { display: none; }
+@media (max-width: 639.98px) { .docs-shell__main { position: relative; } .docs-shell__browse { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; min-height: 40px; margin-bottom: 16px; padding: 0 12px; border: 1px solid var(--bf-line); border-radius: var(--bf-radius-control); background: var(--bf-paper); color: var(--bf-ink); font-size: 13px; font-weight: 500; } }
 .docs-shell__org-trigger { width: clamp(220px, 22vw, 296px); justify-content: space-between; border-color: var(--bf-line); background: var(--bf-paper); color: var(--bf-ink); }
 .docs-shell__org-popover { width: min(360px, calc(100vw - 24px)); border-color: var(--bf-line); background: var(--bf-paper); color: var(--bf-ink); }
 .docs-shell__sidebar { position: relative; z-index: 30; grid-column: 1; grid-row: 1 / -1; display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; padding: 24px 16px 16px; border-right: 1px solid var(--bf-line); background: var(--bf-paper); }
@@ -26,11 +28,20 @@
 .docs-shell__rail-control:focus-visible { outline: 2px solid var(--bf-primary); outline-offset: 2px; }
 .docs-shell__rail-control svg { width: 16px; height: 16px; flex: none; }
 .docs-shell__sidebar-nav { flex: 1; min-height: 0; overflow-y: auto; padding-top: 22px; }
-.docs-shell__sidebar-nav > div { display: grid; gap: 18px; }
+.docs-shell__sidebar-nav { overflow-x: hidden; }
+/* A thin scrollbar that only shows while the pointer is over the navigation; the
+   gutter is reserved so items do not shift when it appears. */
+.docs-shell__sidebar-nav { scrollbar-width: thin; scrollbar-color: transparent transparent; scrollbar-gutter: stable; }
+.docs-shell__sidebar-nav:hover, .docs-shell__sidebar-nav:focus-within { scrollbar-color: color-mix(in srgb, var(--bf-muted) 40%, transparent) transparent; }
+.docs-shell__sidebar-nav::-webkit-scrollbar { width: 8px; }
+.docs-shell__sidebar-nav::-webkit-scrollbar-track { background: transparent; }
+.docs-shell__sidebar-nav::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: transparent; background-clip: padding-box; }
+.docs-shell__sidebar-nav:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--bf-muted) 40%, transparent); }
+.docs-shell__sidebar-nav > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .docs-shell__sidebar-nav [data-sidebar-nav-item] { min-height: 36px; padding: 0 10px; border-left: 2px solid transparent; border-radius: 0; color: var(--bf-muted); font-size: 13px; font-weight: 500; }
 .docs-shell__sidebar-nav [data-sidebar-nav-item]:hover { background: transparent; color: var(--bf-ink); }
 .docs-shell__sidebar-nav [data-sidebar-nav-item][data-active="true"] { border-left-color: var(--bf-primary); background: color-mix(in srgb, var(--bf-primary) 8%, transparent); color: var(--bf-primary); font-weight: 650; }
-.docs-shell__sidebar-nav [data-sidebar-section] { padding: 5px 10px; color: var(--bf-muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.docs-shell__sidebar-nav [data-sidebar-section] { padding: 5px 8px 5px 10px; color: var(--bf-muted); font-size: 10px; font-weight: 700; letter-spacing: .035em; }
 .docs-shell__rail-toggle { position: absolute; top: 16px; right: 10px; }
 .docs-shell__sidebar[data-collapsed="true"] { align-items: center; padding-inline: 8px; }
 .docs-shell__sidebar[data-collapsed="true"] .docs-shell__rail-top { width: 100%; justify-items: center; }
@@ -44,7 +55,8 @@
 .docs-shell__sidebar[data-collapsed="true"] .docs-shell__rail-actions { display: flex; justify-content: center; width: 100%; margin-top: 12px; }
 .docs-shell__sidebar[data-collapsed="true"] .docs-shell__rail-toggle { position: static; }
 .docs-shell__main { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 32px 40px 56px; }
-@media (max-width: 1023px) { .docs-shell { grid-template-columns: minmax(0, 1fr); } .docs-shell__header { grid-column: 1; padding-inline: 12px !important; } .docs-shell__menu-button { display: inline-flex; } .docs-shell__sidebar { display: none; } .docs-shell__sidebar.docs-shell__sidebar--dialog { display: flex; position: relative; width: 100%; height: 100%; padding: 22px 16px 16px; border: 0; } .docs-shell__sidebar.docs-shell__sidebar--dialog .docs-shell__rail-close { position: absolute; top: 14px; right: 10px; } .docs-shell__main { grid-column: 1; padding: 28px 24px 48px; } }
+@media (min-width: 640px) and (max-width: 1023px) { .docs-shell { --docs-rail-width: 216px; } .docs-shell__main { padding: 28px 24px 48px; } }
+@media (max-width: 639.98px) { .docs-shell { grid-template-columns: minmax(0, 1fr); } .docs-shell__header { grid-column: 1; padding-inline: 12px !important; } .docs-shell__sidebar { display: none; } .docs-shell__sidebar.docs-shell__sidebar--dialog { display: flex; position: relative; width: 100%; height: 100%; padding: 22px 16px 16px; border: 0; } .docs-shell__sidebar.docs-shell__sidebar--dialog .docs-shell__rail-close { position: absolute; top: 14px; right: 10px; } .docs-shell__main { grid-column: 1; padding: 28px 24px 48px; } }
 /* The SDK owns phone chrome and its menu. Keep app controls inside the
    supplied action slot without rewriting the SDK's internal row or panel. */
 .docs-shell__header a { display: inline-flex; align-items: center; min-height: 32px; }
@@ -56,9 +68,12 @@
   .docs-shell__header [role="dialog"][aria-label="Menu"] { background: var(--bf-paper) !important; border-color: var(--bf-line) !important; }
   .docs-shell__header-action { width: 100%; }
   .docs-shell__org-trigger { flex: 1; width: auto; min-width: 0; min-height: 44px; font-size: 14px; }
-  .docs-shell__menu-button { flex: none; width: 44px; height: 44px; }
 }
 @media (max-width: 480px) { .docs-shell__main { padding: 20px 16px 40px; } }
 
-.docs-shell__main:has(.document-workspace.has-navigation) { padding: 20px 24px 40px; }
-@media (max-width: 480px) { .docs-shell__main:has(.document-workspace.has-navigation) { padding: 16px; } }
+.docs-shell__main:has(.document-workspace.has-navigation) { padding: 0; }
+/* Phones on document pages: "Browse" and "Browse folders" share one row. */
+@media (max-width: 639.98px) {
+  .docs-shell__main:has(.document-workspace__browse) > .docs-shell__browse { position: absolute; top: 20px; left: 16px; margin: 0; }
+  .docs-shell__main:has(.document-workspace__browse) .document-workspace__browse { margin-left: 104px; }
+}

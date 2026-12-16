@@ -1,8 +1,11 @@
 declare module "bifrost" {
   import type { ComponentType, ReactNode } from "react";
 
+  export type BifrostNavItem = { label: string; to: string; end?: boolean };
+  export type BifrostNavLinkProps = { to: string; end?: boolean; className?: string; style?: import("react").CSSProperties; onClick?: () => void; children: ReactNode };
   export const BifrostHeader: ComponentType<{
     action?: ReactNode;
+    nav?: { items: BifrostNavItem[]; link: ComponentType<BifrostNavLinkProps> };
     className?: string;
     logo?: string | null;
     title?: string;
@@ -71,6 +74,7 @@ declare module "bifrost" {
     insert: (table: string, data: Record<string, unknown>, scope?: string | null) => Promise<{ id: string; data?: Record<string, unknown> }>;
     update: (table: string, id: string, data: Record<string, unknown>, scope?: string | null) => Promise<{ id: string; data?: Record<string, unknown> } | null>;
     delete: (table: string, id: string, scope?: string | null) => Promise<boolean>;
+    upsert: (table: string, item: { id: string; data: Record<string, unknown> }, scope?: string | null) => Promise<{ id: string; data?: Record<string, unknown> }>;
   };
 
   export const files: {

@@ -14,6 +14,8 @@ export interface BfActionMenuItem {
 
 export interface BfActionMenuProps {
   label: string;
+  /** Docs adaptation for discoverable text labels in compact toolbars. */
+  triggerLabel?: string;
   items: BfActionMenuItem[];
   onSelect: (value: string) => void;
   disabled?: boolean;
@@ -24,9 +26,10 @@ interface MenuPosition {
   top?: number;
   bottom?: number;
   placement: "top" | "bottom";
+  maxHeight: number;
 }
 
-export function BfActionMenu({ label, items, onSelect, disabled = false }: BfActionMenuProps) {
+export function BfActionMenu({ label, triggerLabel, items, onSelect, disabled = false }: BfActionMenuProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -39,13 +42,17 @@ export function BfActionMenu({ label, items, onSelect, disabled = false }: BfAct
       if (!trigger) return;
       const bounds = trigger.getBoundingClientRect();
       const menuWidth = Math.min(196, window.innerWidth - 16);
-      const spaceBelow = window.innerHeight - bounds.bottom - 8;
-      const placement = spaceBelow >= 180 || spaceBelow >= bounds.top - 8 ? "bottom" : "top";
+      const spaceBelow = Math.max(0, window.innerHeight - bounds.bottom - 8);
+      const spaceAbove = Math.max(0, bounds.top - 8);
+      const desiredHeight = Math.min(menuRef.current?.scrollHeight ?? 180, 420, window.innerHeight * 0.6);
+      const placement = spaceBelow >= desiredHeight || spaceBelow >= spaceAbove ? "bottom" : "top";
+      const availableHeight = placement === "bottom" ? spaceBelow : spaceAbove;
       setPosition({
         left: Math.max(8, Math.min(bounds.right - menuWidth, window.innerWidth - menuWidth - 8)),
         top: placement === "bottom" ? bounds.bottom + 5 : undefined,
         bottom: placement === "top" ? window.innerHeight - bounds.top + 5 : undefined,
         placement,
+        maxHeight: Math.max(44, Math.min(420, window.innerHeight * 0.6, availableHeight)),
       });
     };
     updatePosition();
@@ -92,7 +99,7 @@ export function BfActionMenu({ label, items, onSelect, disabled = false }: BfAct
     <button
       ref={triggerRef}
       type="button"
-      className="bds-action-menu__trigger"
+      className={`bds-action-menu__trigger${triggerLabel ? " bds-action-menu__trigger--labelled" : ""}`}
       aria-label={label}
       aria-haspopup="menu"
       aria-expanded={open}
@@ -104,7 +111,7 @@ export function BfActionMenu({ label, items, onSelect, disabled = false }: BfAct
           setOpen(true);
         }
       }}
-    ><MoreVertical size={16} aria-hidden="true" /></button>
+    ><MoreVertical size={16} aria-hidden="true" />{triggerLabel && <span>{triggerLabel}</span>}</button>
     {open && typeof document !== "undefined" && createPortal(
       <div
         ref={menuRef}
@@ -112,7 +119,7 @@ export function BfActionMenu({ label, items, onSelect, disabled = false }: BfAct
         role="menu"
         aria-label={label}
         data-placement={position?.placement}
-        style={{ left: position?.left, top: position?.top, bottom: position?.bottom }}
+        style={{ left: position?.left, top: position?.top, bottom: position?.bottom, maxHeight: position?.maxHeight }}
         onKeyDown={onMenuKeyDown}
       >
         {items.map((item) => <button

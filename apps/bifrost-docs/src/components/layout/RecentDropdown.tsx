@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { FileText, History, KeyRound, Layers, MapPin, Server } from "lucide-react";
+import { FileText, History, KeyRound, Layers, MapPin, Server, Globe, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useRecentRecords } from "./recentRecords";
@@ -10,6 +10,8 @@ const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
   passwords: KeyRound,
   configurations: Server,
   locations: MapPin,
+  domains: Globe,
+  "ssl-certificates": ShieldCheck,
   "flexible-assets": Layers,
 };
 
@@ -18,6 +20,8 @@ const KIND_ROUTES: Record<string, string> = {
   passwords: "passwords",
   configurations: "configurations",
   locations: "locations",
+  domains: "domains",
+  "ssl-certificates": "ssl-certificates",
   "flexible-assets": "flexible-assets",
   "flexible-asset-types": "flexible-asset-types",
   "document-folders": "document-folders",

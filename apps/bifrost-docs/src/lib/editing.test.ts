@@ -6,7 +6,6 @@ describe("editable migrated-record contracts", () => {
     expect(documentUpdatePayload({ title: "Network runbook", content: "Updated content", folderId: "folder-7" })).toEqual({
       name: "Network runbook",
       content: "Updated content",
-      rendered_content: "Updated content",
       folder_id: "folder-7",
     });
   });

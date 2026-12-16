@@ -45,15 +45,80 @@ organization mapping in the Integration: the Bifrost organization is the mapping
 scope and its external entity ID is the IT Glue organization ID. The importer uses
 only those mappings; it neither matches names nor accepts manual ID pairs. The
 Integration may also set `base_url`; otherwise the importer uses the IT Glue API
-default documented in the README.
+default, `https://api.itglue.com`.
 
-### Password boundary
+### Secrets
 
-`docs-passwords` stores password metadata and an IT Glue source-page link only.
-Password values, TOTP values, and embedded flexible-asset secret values are not
-migrated, stored, indexed, returned by workflows, passed to the agent, or logged.
-The Bifrost Docs app directs a user to the source page when the source URL is
-available.
+Bifrost Docs replaces IT Glue, so password values, password notes and one-time
+password seeds are stored here, encrypted:
+
+- `docs_secrets_initialize` generates a 256-bit data key once and stores it in the
+  `bifrost_docs_secret_keyring` secret config (global scope). The keyring is
+  versioned for rotation. Browsers never receive it.
+- The migration requests `show_password` and encrypts value and notes with
+  AES-256-GCM before the row is written; the ciphertext is bound to organization,
+  table and row ID. Plaintext never enters `raw`, fingerprints, logs, the
+  knowledge index or the agent. `docs_secrets_backfill` encrypts rows imported
+  before secrets were stored.
+- IT Glue's API never returns OTP seeds (`/passwords/{id}/otp` gives only the current
+  code), so rows only carry `itglue_otp_enabled`. `docs_import_otp_seeds` (provider
+  Docs Administrator, one organization per call) creates a zip-password-protected,
+  passwords-scoped IT Glue export, reads only `passwords.csv` (`otp_secret` column)
+  over HTTP ranges, seals each seed into the row's ciphertext, audits
+  `secret.otp_imported`, and deletes the export. Rerun it after a sync adds OTP logins.
+- `docs_reveal_secret` (any Docs role) checks organization, restriction and the
+  Passwords type grant, records an audit event, and returns the value or the
+  current TOTP code (never the seed). Editors change secrets with
+  `docs_set_password_secret`.
+- Custom-asset password fields are IT Glue password records
+  (`resource_type: flexible-asset-traits`) and use the same reveal path.
+
+### Record-type access
+
+Mirrors IT Glue's group asset-type permissions. `docs-type-grants` rows grant record
+types (`documents`, `passwords`, `configurations`, `locations`,
+`flexible-assets:*`, or a custom asset type ID) to everyone in an organization or to
+one user; grants are unioned. (Policy claims cannot compare a row to the caller's
+role list, so role-based grants would need materialized per-user rows.) Provider staff see every type unless limited (below).
+Table policies enforce grants through the `docs_allowed_types` claim; workflows use
+`modules/docs_access.allowed_types`. Each grant row also carries the managed-file
+prefixes its type unlocks (`<org>/itglue/<type>` and `<org>/bifrost/<type>`), which
+the `docs_type_*_file_paths` claims give the file policies, so customer users reach
+only files belonging to granted record types. Manage customer grants in Settings → Customer
+access; `docs_seed_access_defaults` gives organizations without a default documents,
+configurations and locations.
+
+Roles are not organization-scoped: a customer-organization user can hold any Docs
+role. Workflows therefore treat the provider organization (or a platform
+administrator) as a separate requirement for cross-organization and administrative
+actions (`docs_access.require_provider_admin` / `caller_is_provider`), always
+evaluated for the original caller rather than a Run As identity.
+
+Provider staff are unlimited by default. A provider Docs Administrator can limit a
+Reader or Editor to some record types and/or organizations (`functions/staff_access.py`,
+Settings → Staff access). Limits live in `docs-staff-access` as marker rows
+(`types_limited`, `orgs_limited`), allowed values, and generated managed-file prefixes;
+the `docs_staff_*` claims apply them in every record-table and file policy, and
+`docs_access.staff_scope` applies them in workflows. Docs Administrators are never
+limited. File prefixes are recomputed on change and daily so new organizations are
+covered.
+
+### Revision history
+
+Edits made through workflows (`docs_update_document`, `docs_update_draft`,
+`docs_update_record`, `docs_set_password_secret`) first store the record's tracked
+fields in `docs-revisions` (`modules/revisions.py`), keeping the newest 50 per record.
+`docs_list_revisions` and `docs_restore_revision` check access to the underlying record;
+the table itself has no browser policy. Restoring stores the current state as a new
+revision. Password revisions keep the sealed secret columns, which stay bound to the
+same row, so a restore recovers an overwritten value; old values are never returned.
+IT Glue sync overwrites are not recorded as revisions.
+
+### IT Glue links
+
+`docs-settings.itglue_links_enabled` (Settings → IT Glue) controls every IT Glue link
+and "Open in IT Glue" action. Turn it off at cutover; source URLs remain stored as
+provenance.
 
 ### Files
 
@@ -72,56 +137,52 @@ non-archived document content with a stable citation and rejects a row with
 secret-shaped data. Restricted or otherwise ineligible rows remove any existing
 knowledge entry. The app contract is role-aware full CRUD for supported documentation
 records, with source links, attachment and relationship handling, and an
-Administrator-only migration area. Password records remain metadata/link-only; this
-does not authorize password-value CRUD. Static code presence is not browser, policy,
-or role-QA evidence.
+Administrator-only migration area. Password values are never edited through table
+writes; they change only through `docs_set_password_secret`.
 
-### Indexed text and screenshots
-
-Knowledge stores clean light-Markdown text converted from the stored document
-HTML (`modules/html_text.py`): headings, list items, table rows, and link text
-remain; markup and styling do not. Each inline `bifrost-attachment:` image becomes
+Knowledge stores clean light-Markdown text converted from the stored document HTML
+(`modules/html_text.py`): headings, list items, table rows and link text remain;
+markup and styling do not. Each inline `bifrost-attachment:` image becomes
 `[Screenshot: ...]` when a description exists, and otherwise a neutral `[Image]`
 placeholder that keeps the author's alt text.
 
 Descriptions come from the platform AI (`ai.complete` with the image and a
-structured `description` / `contains_credential` result) and are produced only
-for documents that already pass the indexing eligibility rules, so restricted,
-archived, and unpublished documents are never sent to a model. An image is
-described only when its `docs-attachments` row is in the same organization,
-unrestricted, not quarantined, without an integrity error, stored in
-`docs-content` (migrated `document_image`) or `docs-attachments` (native editor
-upload), PNG, JPEG, GIF, or WebP by both declared type and file signature, at
-most 3.75 MB, and its bytes match the stored SHA-256. Native uploads have no
-digest at registration; the indexer computes it from the bytes once and records
-it on the attachment row.
+structured `description` / `contains_credential` result) and are produced only for
+documents that already pass the indexing eligibility rules, so restricted, archived
+and unpublished documents are never sent to a model. An image is described only when
+its `docs-attachments` row is in the same organization, unrestricted, not quarantined,
+without an integrity error, stored in `docs-content` (migrated `document_image`) or
+`docs-attachments` (native editor upload), PNG, JPEG, GIF or WebP by both declared
+type and file signature, at most 3.75 MB, and its bytes match the stored SHA-256.
+Native uploads have no digest at registration; the indexer computes it from the bytes
+once and records it on the attachment row.
 
-`docs-image-descriptions` caches descriptions per organization by image SHA-256
-and uses the same policies as `docs-documents`, because descriptions can contain
+`docs-image-descriptions` caches descriptions per organization by image SHA-256 and
+uses the same read policy as `docs-documents`, because descriptions can contain
 customer details. The secret checks run on the stored HTML and on the final text,
-which covers every description. A description the model flags as showing a
-credential, or that looks secret-shaped, is never cached or indexed: only the flag
-is stored, and the whole document is removed from the index.
+which covers every description. A description the model flags as showing a credential,
+or that looks secret-shaped, is never cached or indexed: only the flag is stored, and
+the whole document is removed from the index.
 
 Inline syncs (edits, authoring, publication, migration) describe at most two new
-images and stop starting new ones after 25 seconds. Documents still owed
-descriptions are queued in `docs-index-pending`. The `docs_describe_pending_images`
-workflow, scheduled every 15 minutes in `.bifrost/events.yaml`, drains that queue
-across active organizations with a budget of 40 images per run and a 20-minute
-cutoff, then re-syncs each document. A document whose images keep failing is
-dropped from the queue after five failed pickups and stays indexed with
-placeholders. The admin `docs_sync_knowledge_index` page shares a budget of 25
-images. An unreadable or undescribable image never fails a sync or an edit.
-Search re-validation converts HTML without descriptions and never calls the AI.
+images and stop starting new ones after 25 seconds. Documents still owed descriptions
+are queued in `docs-index-pending`. The `docs_describe_pending_images` workflow,
+scheduled every 15 minutes in `.bifrost/events.yaml`, drains that queue across active
+organizations with a budget of 40 images per run and a 20-minute cutoff, then re-syncs
+each document. A document whose images keep failing is dropped from the queue after
+five failed pickups and stays indexed with placeholders. The admin
+`docs_sync_knowledge_index` page shares a budget of 25 images. An unreadable or
+undescribable image never fails a sync or an edit. Search re-validation converts HTML
+without descriptions and never calls the AI.
 
 ### Native authoring
 
 The agent-first authoring path creates and revises organization-scoped,
-Bifrost-authored document drafts. Explicit confirmation plus a provider or platform
-`Bifrost Docs Administrator` is required to publish. Provider-authored documents
-remain available to the provider organization and do not create a global
-customer-visible library. Native documents are independent of IT Glue mappings and
-are never overwritten by migration.
+Bifrost-authored document drafts. Anyone who may edit a draft may publish it after
+explicit confirmation: an Editor in the draft's organization (any organization for
+provider staff), and only an Administrator for a restricted draft. A document published in the
+provider organization is visible to provider staff, not customer users. Native
+documents are independent of IT Glue mappings and are never overwritten by migration.
 
 ### Checkpoints and identity
 
@@ -154,8 +215,8 @@ The system remains correct if a worker stops between any two resources.
 2. Migrate folder/reference structures.
 3. Migrate locations and configurations, including interfaces.
 4. Migrate documents, sections, and flexible assets.
-5. Migrate password metadata and the IT Glue source-page link; never migrate values
-   or TOTP secrets.
+5. Migrate passwords with encrypted values and notes; import OTP seeds from an
+   IT Glue export (`docs_import_otp_seeds`).
 6. Stream document images and attachments.
 7. Rebuild related-item relationships.
 8. Reconcile source enumeration against destination rows and file metadata.
@@ -171,10 +232,8 @@ The system remains correct if a worker stops between any two resources.
 
 ## Backup and recovery boundary
 
-Recovery uses Bifrost platform full backup rather than an app export. A backup is
-captures all registered managed files and preserves document IDs. Exports fail
-closed above 50,000 rows per table; the restore artifact is available for seven
-days. Verify the selected scope is supported; a
-restore rehearsal must also confirm that the restored IT Glue Integration credential
-is present and can authenticate before it is relied on for migration recovery. This
-is a documented recovery requirement, not a live-verified result.
+Recovery uses Bifrost platform full backup rather than an app export. A backup
+captures configs, secrets, table data and all registered managed files, and preserves
+document IDs; tables above 50,000 rows fail closed. Include the
+`bifrost_docs_secret_keyring` secret config, and after a restore confirm the IT Glue
+Integration credential is present and can authenticate.

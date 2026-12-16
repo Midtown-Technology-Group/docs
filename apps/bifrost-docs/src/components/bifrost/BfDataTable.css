@@ -1,7 +1,17 @@
+/* Platform DataTable pattern: content-sized until its parent constrains it, then the
+   body scrolls inside while the header (sticky) and footer (outside the scroller) stay put. */
+.bds-data-table { display: flex; flex-direction: column; min-height: 0; max-height: 100%; }
+.bds-data-table > * { flex: none; }
+.bds-data-table > .bds-data-table__scroller { flex: 0 1 auto; min-height: 0; }
+
+/* Every table scrolls inside itself by default: the scroll region is capped to the
+   viewport so the sticky header stays visible and the page itself does not scroll
+   through long result sets. A page layout that already constrains the table (e.g.
+   .docs-table-region) or an explicit maxHeight prop can override the cap. */
 .bds-data-table__scroller {
   max-width: 100%;
+  max-height: var(--bds-data-table-max-height, max(16rem, calc(100dvh - var(--bds-data-table-viewport-offset, 14rem))));
   overflow: auto;
-  overscroll-behavior: contain;
 }
 
 .bds-data-table__table {
@@ -28,7 +38,55 @@
   overflow-wrap: anywhere;
 }
 
+/* Long text never grows a row into a paragraph: primitive cells clamp (2 lines by
+   default) with an ellipsis and carry the full value in their title tooltip. */
+.bds-data-table__cell-text {
+  display: -webkit-box;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--bds-cell-lines, 2);
+  line-clamp: var(--bds-cell-lines, 2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bds-data-table__row-action { max-width: 100%; min-width: 0; }
+
 .bds-data-table__table .bds-data-table__selection {
   width: 42px;
   min-width: 42px;
 }
+
+/* Docs adaptation: disclose overflow and make the constrained region keyboard-operable. */
+.bds-data-table__scroll-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--bf-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.bds-data-table__scroller:focus-visible {
+  outline: 2px solid var(--bf-primary);
+  outline-offset: -2px;
+}
+.bds-data-table__cell-with-trailing { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bds-data-table__cell-with-trailing > :first-child { flex: 1 1 auto; min-width: 7rem; }
+/* Trailing controls pin to the cell's end so they line up down the column whatever the name length. */
+.bds-data-table__cell-with-trailing > :last-child { flex: 0 0 auto; margin-left: auto; }
+
+/* Visual hierarchy: the record title leads, supporting columns recede, empty values fade. */
+/* Only record lists (rows that open something) have a title column to lead with. */
+.bds-data-table tbody tr[data-interactive] td { color: var(--bf-muted); }
+.bds-data-table td .bds-data-table__row-action { color: var(--bf-ink); font-size: 13px; font-weight: 600; }
+.bds-data-table td .bds-data-table__row-action:hover { color: var(--bf-primary); }
+.bds-data-table__table td { height: 42px; padding-block: 6px; }
+.bds-data-table__empty { color: color-mix(in srgb, var(--bf-muted) 45%, transparent); }
+.bds-cell-mono { font-family: var(--bf-font-mono); font-size: 11.5px; letter-spacing: 0; }
+.bds-cell-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bds-status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; background: var(--bf-cool); color: var(--bf-muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.bds-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
+.bds-status[data-tone="success"] { background: var(--bf-success-soft); color: var(--bf-success); }

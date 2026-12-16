@@ -1,7 +1,7 @@
 import "./components.css";
 import "./BfDataTable.css";
-import { useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronsUpDown, RotateCcw } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronsUpDown, MoveHorizontal, RotateCcw } from "lucide-react";
 import { BfButton } from "./BfButton";
 
 export type BfSortDirection = "ascending" | "descending";
@@ -16,6 +16,44 @@ export interface BfDataColumn<Row> {
   align?: "start" | "center" | "end";
   width?: string;
   className?: string;
+  /**
+   * Lines of text a primitive cell may occupy before it is clamped with an ellipsis
+   * (the full value moves to the cell's tooltip). Defaults to 1; 0 lets the cell wrap.
+   */
+  clampLines?: number;
+  /** Controls rendered after the cell (outside the row link), e.g. per-row quick actions. */
+  trailing?: (row: Row) => ReactNode;
+  /** Marks the organization column; it is always rendered first. Columns with id "organization" are detected automatically. */
+  organization?: boolean;
+}
+
+/** Shared column id for an organization column. BfDataTable always renders it first. */
+export const ORGANIZATION_COLUMN_ID = "organization";
+/** One line keeps every row the same height; the full value is in the tooltip. */
+const DEFAULT_CLAMP_LINES = 1;
+
+export function isOrganizationColumn<Row>(column: BfDataColumn<Row>) {
+  return column.organization === true || column.id === ORGANIZATION_COLUMN_ID;
+}
+
+/** Organization context comes before everything else in every table that shows it. */
+export function orderDataColumns<Row>(columns: BfDataColumn<Row>[]): BfDataColumn<Row>[] {
+  const organization = columns.filter(isOrganizationColumn);
+  if (!organization.length) return columns;
+  return [...organization, ...columns.filter((column) => !isOrganizationColumn(column))];
+}
+
+function primitiveText(content: ReactNode): string | null {
+  if (typeof content === "string") return content;
+  if (typeof content === "number") return String(content);
+  return null;
+}
+
+function CellContent({ content, lines }: { content: ReactNode; lines: number }) {
+  const text = primitiveText(content);
+  if (text !== null && text.trim() === "—") return <span className="bds-data-table__empty" aria-label="None">—</span>;
+  if (text === null || lines <= 0) return <>{content}</>;
+  return <span className="bds-data-table__cell-text" data-clamp={lines} style={{ "--bds-cell-lines": lines } as CSSProperties} title={text.trim() ? text : undefined}>{content}</span>;
 }
 
 export interface BfDataTableSort {
@@ -63,6 +101,10 @@ export interface BfDataTableProps<Row> {
   onRowActivate?: (row: Row) => void;
   pagination?: BfDataTablePagination;
   stickyHeader?: boolean;
+  /**
+   * Height cap for the scroll region. By default every table keeps its header fixed and
+   * scrolls its body inside itself, capped to the viewport (see BfDataTable.css).
+   */
   maxHeight?: string;
   minWidth?: string;
   className?: string;
@@ -90,7 +132,7 @@ function isInteractiveTarget(target: EventTarget | null) {
 
 export function BfDataTable<Row>({
   rows,
-  columns,
+  columns: providedColumns,
   getRowId,
   caption,
   ariaLabel,
@@ -111,10 +153,33 @@ export function BfDataTable<Row>({
   onRowActivate,
   pagination,
   stickyHeader = true,
-  maxHeight = "32rem",
+  maxHeight,
   minWidth = "100%",
   className = "",
 }: BfDataTableProps<Row>) {
+  const columns = useMemo(() => orderDataColumns(providedColumns), [providedColumns]);
+  // The row action belongs to the record's primary (first non-organization) column.
+  const actionColumnId = (columns.find((column) => !isOrganizationColumn(column)) ?? columns[0])?.id;
+  // Docs adaptation: expose real overflow without changing the canonical table layout.
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const scrollHintId = useId();
+  const [overflow, setOverflow] = useState({ horizontal: false, vertical: false });
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const measure = () => {
+      const horizontal = scroller.scrollWidth > scroller.clientWidth + 1;
+      const vertical = scroller.scrollHeight > scroller.clientHeight + 1;
+      setOverflow(current => current.horizontal === horizontal && current.vertical === vertical ? current : { horizontal, vertical });
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(scroller);
+    const table = scroller.querySelector("table");
+    if (table) observer?.observe(table);
+    window.addEventListener("resize", measure);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+  }, [columns.length, rows.length, loading]);
   const [internalSort, setInternalSort] = useState<BfDataTableSort | undefined>(defaultSort);
   const sort = controlledSort ?? internalSort;
   const selectedSet = useMemo(() => new Set(selectedRowIds), [selectedRowIds]);
@@ -158,10 +223,9 @@ export function BfDataTable<Row>({
   };
 
   const activate = (row: Row, event?: MouseEvent<HTMLTableRowElement>) => {
-    onRowActivate?.(row);
     const href = getRowHref?.(row);
-    if (!href) return;
-    if (event && "metaKey" in event && (event.metaKey || event.ctrlKey)) window.open(href, "_blank", "noopener,noreferrer");
+    if (href && (event?.metaKey || event?.ctrlKey)) window.open(href, "_blank", "noopener,noreferrer");
+    else onRowActivate?.(row);
   };
 
   const totalPages = pagination ? Math.max(1, Math.ceil(pagination.total / pagination.pageSize)) : 1;
@@ -174,7 +238,8 @@ export function BfDataTable<Row>({
   return (
     <section className={`bds-data-table ${className}`.trim()} style={{ "--bds-data-table-min-width": resolvedMinWidth } as CSSProperties}>
       {toolbar && <div className="bds-data-table__toolbar">{toolbar}</div>}
-      <div className="bds-data-table__scroller" style={{ maxHeight }}>
+      {overflow.horizontal && <p className="bds-data-table__scroll-hint" id={scrollHintId}><MoveHorizontal size={14} aria-hidden="true" />Scroll horizontally to see more columns.</p>}
+      <div ref={scrollerRef} className="bds-data-table__scroller" style={maxHeight ? { maxHeight } : undefined} role="region" aria-label={ariaLabel ?? caption ?? "Records"} tabIndex={overflow.horizontal || overflow.vertical ? 0 : undefined} aria-describedby={overflow.horizontal ? scrollHintId : undefined}>
         <table className="bds-data-table__table" aria-label={ariaLabel} aria-busy={loading || undefined}>
           {caption && <caption>{caption}</caption>}
           <thead className={stickyHeader ? "is-sticky" : ""}>
@@ -235,11 +300,13 @@ export function BfDataTable<Row>({
                   }}
                 >
                   {selection !== "none" && <td className="bds-data-table__selection"><label className="bds-data-table__check-target"><input type="checkbox" aria-label={`Select row ${rowId}`} checked={selectedSet.has(rowId)} disabled={!(isRowSelectable?.(row) ?? true)} onChange={() => updateSelection(rowId)} /></label></td>}
-                  {columns.map((column, index) => {
+                  {columns.map((column) => {
                     const content = readCell(column, row);
                     const actionLabel = `Open ${typeof content === "string" || typeof content === "number" ? content : rowId}`;
+                    const cell = <CellContent content={content} lines={column.clampLines ?? DEFAULT_CLAMP_LINES} />;
+                    const primary = column.id === actionColumnId && interactive ? href ? <a className="bds-data-table__row-action" href={href} aria-label={actionLabel} onClick={(event) => { event.stopPropagation(); if (onRowActivate && !event.ctrlKey && !event.metaKey && !event.shiftKey) { event.preventDefault(); onRowActivate(row); } }}>{cell}</a> : <button className="bds-data-table__row-action" type="button" aria-label={actionLabel} onClick={(event) => { event.stopPropagation(); onRowActivate?.(row); }}>{cell}</button> : cell;
                     return <td key={column.id} className={column.className} data-align={column.align ?? "start"}>
-                      {index === 0 && interactive ? href ? <a className="bds-data-table__row-action" href={href} aria-label={actionLabel} onClick={(event) => { event.stopPropagation(); if (onRowActivate) { event.preventDefault(); onRowActivate(row); } }}>{content}</a> : <button className="bds-data-table__row-action" type="button" aria-label={actionLabel} onClick={(event) => { event.stopPropagation(); onRowActivate?.(row); }}>{content}</button> : content}
+                      {column.trailing ? <span className="bds-data-table__cell-with-trailing">{primary}{column.trailing(row)}</span> : primary}
                     </td>;
                   })}
                 </tr>

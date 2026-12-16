@@ -1,6 +1,9 @@
-import { BfSelect, BfTextField, BfTextarea } from "./bifrost/BfField";
+import { RichField } from "./RichField";
+import { BfTextField } from "./bifrost/BfField";
+import { RelationshipField } from "./RelationshipField";
+import { BfSelect } from "./bifrost/BfSelect";
 
-export type AssetFieldType = "text" | "textbox" | "number" | "date" | "checkbox" | "select" | "header" | "url" | "tag" | "upload";
+export type AssetFieldType = "relationship" | "text" | "textbox" | "richtext" | "number" | "date" | "checkbox" | "select" | "header" | "url" | "tag" | "upload";
 
 export type AssetField = {
   key: string;
@@ -17,7 +20,7 @@ export type AssetField = {
 type RawAssetField = Record<string, unknown>;
 type AssetTraits = Record<string, unknown>;
 
-const safeTypes = new Set<AssetFieldType>(["text", "textbox", "number", "date", "checkbox", "select", "header", "url", "tag", "upload"]);
+const safeTypes = new Set<AssetFieldType>(["text", "textbox", "richtext", "number", "date", "checkbox", "select", "header", "url", "tag", "upload", "relationship"]);
 const protectedTypes = new Set(["password", "totp"]);
 
 function optionValues(value: unknown): Array<{ label: string; value: string }> {
@@ -66,6 +69,18 @@ function protectedTraitKeys(rawFields: unknown): Set<string> {
     if (!definition || !protectedTypes.has(normalizedType(definition))) return [];
     const key = rawKey(definition);
     return key ? [key] : [];
+  }));
+}
+
+/** Display names of password and TOTP fields, keyed by trait key (their values are never stored on the asset). */
+export function protectedAssetFieldNames(rawFields: unknown): Map<string, string> {
+  if (!Array.isArray(rawFields)) return new Map();
+  return new Map(rawFields.flatMap((raw): Array<[string, string]> => {
+    const definition = rawDefinition(raw);
+    if (!definition || !protectedTypes.has(normalizedType(definition))) return [];
+    const key = rawKey(definition);
+    const name = typeof definition.name === "string" && definition.name.trim() ? definition.name.trim() : key;
+    return key ? [[key, name]] : [];
   }));
 }
 
@@ -139,6 +154,8 @@ export function safeAssetTraits(fields: AssetField[], traits: AssetTraits, rawFi
   return Object.fromEntries(Object.entries(traits).flatMap(([key, value]) => {
     const field = fieldByKey.get(key);
     if (protectedKeys.has(key) || field?.type === "header" || value === undefined) return [];
+    // A missing key means "keep the existing value" to the record workflow.
+    if (field?.editable && ["relationship", "richtext", "textbox"].includes(field.type) && (value === "" || value === null)) return [[key, null]];
     if (field?.editable && (value === "" || value === null)) return [];
     return [[key, value]];
   }));
@@ -161,20 +178,24 @@ export function assetTagLabels(value: unknown): string {
 export function displayAssetValue(field: Pick<AssetField, "type">, value: unknown): string {
   if (value === undefined || value === null || value === "") return "—";
   if (field.type === "checkbox") return value === true || value === "true" ? "Yes" : "No";
-  if (field.type === "textbox") return String(value).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "—";
+  if (["textbox", "richtext"].includes(field.type)) return String(value).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "—";
   if (field.type === "tag") return assetTagLabels(value).slice(0, 100) || "—";
   return String(value).slice(0, 100);
 }
 
-export function AssetFields({ fields, values, errors = {}, onChange }: { fields: AssetField[]; values: AssetTraits; errors?: Record<string, string>; onChange: (key: string, value: unknown) => void }) {
+export function AssetFields({ fields, values, errors = {}, onChange, organizationId }: { organizationId: string; fields: AssetField[]; values: AssetTraits; errors?: Record<string, string>; onChange: (key: string, value: unknown) => void }) {
   return <div className="editor-grid">
     {fields.map((field) => {
       const label = `${field.name}${field.required ? " *" : ""}`;
       const value = values[field.key];
+      if (field.type === "relationship") return <RelationshipField key={field.key} label={label} target={field.options[0]?.value} organizationId={organizationId} value={value} error={errors[field.key]} onChange={next => onChange(field.key, next)} />;
       if (field.type === "header") return <div key={field.key} className="col-span-full border-b border-[var(--bf-line)] pb-2 pt-3"><h3 className="text-sm font-semibold text-muted-foreground">{field.name}</h3></div>;
       if (field.type === "upload") return <div key={field.key} className="bds-field"><span className="bds-field__label">{label}</span><output className="text-sm">{displayAssetValue(field, value)}</output><small>Upload references are managed with attachments.</small></div>;
-      if (field.type === "textbox") return <BfTextarea key={field.key} label={label} value={typeof value === "string" ? value : ""} error={errors[field.key]} onChange={(event) => onChange(field.key, event.target.value)} />;
-      if (field.type === "select") return <BfSelect key={field.key} label={label} value={typeof value === "string" ? value : ""} error={errors[field.key]} options={[{ label: "Select an option", value: "" }, ...field.options]} onChange={(event) => onChange(field.key, event.target.value)} />;
+      if (field.type === "textbox" && value && typeof value === "object") {
+        return <div key={field.key} className="bds-field"><span className="bds-field__label">{label}</span><pre className="whitespace-pre-wrap">{JSON.stringify(value, null, 2)}</pre></div>;
+      }
+      if (["textbox", "richtext"].includes(field.type)) return <RichField rich={field.type === "richtext"} organizationId={organizationId} key={field.key} label={label} value={typeof value === "string" ? value : ""} error={errors[field.key]} onChange={next => onChange(field.key, next)} />;
+      if (field.type === "select") return <BfSelect key={field.key} label={label} value={typeof value === "string" ? value : ""} error={errors[field.key]} options={[{ label: "Select an option", value: "" }, ...field.options]} onValueChange={(next) => onChange(field.key, next)} />;
       if (field.type === "checkbox") return <label key={field.key} className="bds-field"><input type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(field.key, event.target.checked)} /> {label}</label>;
       if (field.type === "tag") return <BfTextField key={field.key} label={label} hint="Separate tags with commas." value={assetTagLabels(value)} error={errors[field.key]} onChange={(event) => onChange(field.key, event.target.value)} />;
       return <BfTextField key={field.key} label={label} type={field.type === "number" || field.type === "date" || field.type === "url" ? field.type : "text"} value={typeof value === "string" || typeof value === "number" ? String(value) : ""} error={errors[field.key]} onChange={(event) => onChange(field.key, event.target.value)} />;

@@ -1,12 +1,15 @@
 import { useRef, useState } from "react";
-import { TableAccessDeniedError, tables } from "bifrost";
+import { TableAccessDeniedError } from "bifrost";
+import { REVISION_WORKFLOWS } from "./RevisionHistory";
+import { tables, useWorkflowMutation } from "@/lib/data";
 import { Loader2, Power } from "lucide-react";
 import { BfAlert } from "./bifrost/BfAlert";
 import { BfButton } from "./bifrost/BfButton";
 import { BfDialog } from "./bifrost/BfDialog";
 
-export function RecordEnabledAction({ table, recordId, organizationId, name, singular, enabled, imported, disabled, onUpdated }: {
+export function RecordEnabledAction({ table, recordKind, recordId, organizationId, name, singular, enabled, imported, disabled, onUpdated }: {
   table: string;
+  recordKind: string | null;
   recordId: string;
   organizationId: string;
   name: string;
@@ -20,6 +23,7 @@ export function RecordEnabledAction({ table, recordId, organizationId, name, sin
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [targetEnabled, setTargetEnabled] = useState(!enabled);
+  const update = useWorkflowMutation(REVISION_WORKFLOWS.update);
   const inFlight = useRef(false);
   const verb = targetEnabled ? "Enable" : "Disable";
   const label = `${enabled ? "Disable" : "Enable"} ${singular.toLowerCase()}`;
@@ -31,7 +35,9 @@ export function RecordEnabledAction({ table, recordId, organizationId, name, sin
     setSaving(true);
     setError("");
     try {
-      const result = await tables.update(table, recordId, { is_enabled: targetEnabled }, organizationId || undefined);
+      const result = recordKind
+        ? await update.mutate({ kind: recordKind, record_id: recordId, values: { is_enabled: targetEnabled } })
+        : await tables.update(table, recordId, { is_enabled: targetEnabled }, organizationId || undefined);
       if (!result) throw new Error("This record is no longer available. Refresh the page before trying again.");
       setOpen(false);
       onUpdated();
@@ -49,7 +55,7 @@ export function RecordEnabledAction({ table, recordId, organizationId, name, sin
   return <>
     <BfButton variant="ghost" className="record-enabled-action" aria-label={label} title={label}
       icon={<Power size={15} />} disabled={disabled || saving}
-      onClick={() => { setError(""); setTargetEnabled(!enabled); setOpen(true); }} />
+      onClick={() => { setError(""); setTargetEnabled(!enabled); setOpen(true); }}>{enabled ? "Disable" : "Enable"}</BfButton>
     <BfDialog open={open} onOpenChange={value => { if (!inFlight.current) setOpen(value); }}
       title={`${confirmationLabel}?`} description="This changes only the record's enabled state."
       footer={<>

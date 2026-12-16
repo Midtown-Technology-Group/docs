@@ -41,7 +41,11 @@ export interface BfComboboxProps extends FieldChrome {
   options: BfComboboxOption[];
   value?: string;
   onValueChange: (value: string) => void;
+  /** Show a compact button for choosing an action instead of a labeled form field. */
+  actionTrigger?: { icon?: ReactNode };
   clearable?: boolean;
+  /** Show the search input in the popover. Defaults to true; short fixed lists (BfSelect) turn it off. */
+  searchable?: boolean;
 }
 
 export interface BfMultiSelectProps extends FieldChrome {
@@ -93,6 +97,7 @@ interface ViewportPopoverProps {
   anchorRef: RefObject<HTMLElement>;
   popoverRef: RefObject<HTMLDivElement>;
   children: ReactNode;
+  align?: "start" | "end";
 }
 
 interface PopoverPosition {
@@ -104,7 +109,7 @@ interface PopoverPosition {
   maxHeight: number;
 }
 
-function ViewportPopover({ anchorRef, popoverRef, children }: ViewportPopoverProps) {
+function ViewportPopover({ anchorRef, popoverRef, children, align = "start" }: ViewportPopoverProps) {
   const [position, setPosition] = useState<PopoverPosition>();
 
   useLayoutEffect(() => {
@@ -117,7 +122,7 @@ function ViewportPopover({ anchorRef, popoverRef, children }: ViewportPopoverPro
       const gap = 6;
       const width = Math.min(Math.max(rect.width, 260), window.innerWidth - viewportMargin * 2);
       const left = Math.min(
-        Math.max(rect.left, viewportMargin),
+        Math.max(align === "end" ? rect.right - width : rect.left, viewportMargin),
         Math.max(viewportMargin, window.innerWidth - width - viewportMargin),
       );
       const spaceBelow = window.innerHeight - rect.bottom - viewportMargin;
@@ -142,7 +147,7 @@ function ViewportPopover({ anchorRef, popoverRef, children }: ViewportPopoverPro
       window.removeEventListener("resize", positionPopover);
       window.removeEventListener("scroll", positionPopover, true);
     };
-  }, [anchorRef]);
+  }, [align, anchorRef]);
 
   if (typeof document === "undefined") return null;
 
@@ -176,6 +181,7 @@ export function BfCombobox({
   options,
   value,
   onValueChange,
+  actionTrigger,
   label,
   hint,
   error,
@@ -185,18 +191,21 @@ export function BfCombobox({
   disabled = false,
   loading = false,
   clearable = false,
+  searchable = true,
   className = "",
   id: providedId,
   name,
 }: BfComboboxProps) {
   const generatedId = useId();
   const id = providedId ?? generatedId;
+  const labelId = `${id}-label`;
   const listboxId = `${id}-listbox`;
   const messageId = `${id}-message`;
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -216,20 +225,24 @@ export function BfCombobox({
   useEffect(() => {
     if (!open) return;
     setQuery("");
-    setActiveIndex(0);
-    requestAnimationFrame(() => searchRef.current?.focus());
+    setActiveIndex(searchable ? 0 : Math.max(0, options.findIndex((option) => option.value === value)));
+    requestAnimationFrame(() => (searchable ? searchRef.current : listRef.current)?.focus());
+    // Only reset when the popover opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const choose = (option: BfComboboxOption) => {
     if (option.disabled) return;
     onValueChange(option.value);
     setOpen(false);
+    if (actionTrigger) triggerRef.current?.focus();
   };
 
-  const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
+  const onSearchKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape" || event.key === "Tab") {
+      if (event.key === "Escape") event.preventDefault();
       setOpen(false);
+      if (event.key === "Escape") triggerRef.current?.focus();
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -249,16 +262,16 @@ export function BfCombobox({
   };
 
   return (
-    <div ref={wrapperRef} className={`bds-field bds-combobox ${error ? "bds-field--error" : ""} ${className}`.trim()}>
-      <label className="bds-field__label" id={`${id}-label`} htmlFor={id}>{label}</label>
+    <div ref={wrapperRef} className={`${actionTrigger ? "" : "bds-field"} bds-combobox ${error ? "bds-field--error" : ""} ${className}`.trim()}>
+      {!actionTrigger && <label className="bds-field__label" id={labelId} htmlFor={id}>{label}</label>}
       {name && <input type="hidden" name={name} value={value ?? ""} />}
       <button
         ref={triggerRef}
         id={id}
         type="button"
-        className="bds-combobox__trigger"
-        role="combobox"
-        aria-labelledby={`${id}-label`}
+        className={actionTrigger ? "bds-button bds-button--secondary" : "bds-combobox__trigger"}
+        role={actionTrigger ? undefined : "combobox"}
+        aria-labelledby={labelId}
         aria-controls={listboxId}
         aria-expanded={open}
         aria-haspopup="listbox"
@@ -274,9 +287,10 @@ export function BfCombobox({
           }
         }}
       >
-        <span className={selected ? "" : "is-placeholder"}>
+        {actionTrigger?.icon && <span className="bds-button__icon" aria-hidden="true">{actionTrigger.icon}</span>}
+        {actionTrigger ? <span id={labelId}>{label}</span> : <span className={selected ? "" : "is-placeholder"}>
           {loading ? <><LoaderCircle className="bds-spin" size={15} /> Loading options…</> : selected?.label ?? placeholder}
-        </span>
+        </span>}
         <span className="bds-combobox__trigger-actions">
           <ChevronDown size={15} aria-hidden="true" />
         </span>
@@ -285,8 +299,8 @@ export function BfCombobox({
         <button type="button" aria-label={`Clear ${label}`} className="bds-combobox__clear" onClick={() => onValueChange("")}><X size={14} /></button>
       )}
       {open && (
-        <ViewportPopover anchorRef={triggerRef} popoverRef={popoverRef}>
-          <div className="bds-combobox__search">
+        <ViewportPopover anchorRef={triggerRef} popoverRef={popoverRef} align={actionTrigger ? "end" : "start"}>
+          {searchable && <div className="bds-combobox__search">
             <Search size={15} aria-hidden="true" />
             <input
               ref={searchRef}
@@ -302,8 +316,17 @@ export function BfCombobox({
               }}
               onKeyDown={onSearchKeyDown}
             />
-          </div>
-          <div id={listboxId} className="bds-combobox__list" role="listbox" aria-labelledby={`${id}-label`}>
+          </div>}
+          <div
+            ref={listRef}
+            id={listboxId}
+            className="bds-combobox__list"
+            role="listbox"
+            aria-labelledby={labelId}
+            tabIndex={searchable ? undefined : -1}
+            aria-activedescendant={!searchable && filteredOptions[activeIndex] ? `${id}-option-${filteredOptions[activeIndex].value}` : undefined}
+            onKeyDown={searchable ? undefined : onSearchKeyDown}
+          >
             {filteredOptions.length ? filteredOptions.map((option, index) => (
               <button
                 id={`${id}-option-${option.value}`}

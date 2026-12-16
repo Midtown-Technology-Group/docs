@@ -1,0 +1,44 @@
+.html-workspace { min-width: 0; container-type: inline-size; }
+.html-bar, .html-footer, .html-views, .html-bar strong, .html-workspace button {
+  display: flex; align-items: center; gap: 7px;
+}
+.html-bar, .html-footer {
+  padding: 8px 14px; border-block: 1px solid var(--bf-line);
+  background: var(--bf-cool); color: var(--bf-muted); font-size: 12px;
+}
+.html-bar { justify-content: space-between; }
+.html-bar strong { color: var(--bf-ink); font-weight: 600; font-size: 13px; }
+.html-views { gap: 2px; }
+.html-workspace button {
+  padding: 6px 10px; font: inherit; font-weight: 500; color: inherit;
+  cursor: pointer; border: 1px solid transparent; border-radius: 5px;
+}
+.html-workspace button:hover, .html-workspace button[aria-pressed=true] {
+  background: var(--bf-paper); border-color: var(--bf-line); color: var(--bf-primary);
+}
+.html-panes { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.html-panes[data-view=Split] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.html-code, .html-result, .html-empty { height: clamp(340px, 55vh, 600px); overflow: auto; }
+.html-code .cm-editor { height: 100%; background: #f9fbfc; color: #213449; }
+.html-code .cm-focused { outline: none; }
+.html-code .cm-scroller { font: 13px/1.72 var(--bf-font-mono, monospace); }
+.html-code .cm-content, .html-code .cm-gutter { padding-block: 14px; }
+.html-code .cm-gutters { background: transparent; border: 0; color: #8495a5; }
+.html-code .cm-lineNumbers .cm-gutterElement { padding-inline: 12px; }
+.html-result, .html-empty { padding: 22px; border-left: 1px solid var(--bf-line); }
+.html-empty { display: grid; place-content: center; justify-items: center; gap: 10px; font-size: 13px; color: var(--bf-muted); }
+.html-result.rich-content pre code { background: transparent; padding: 0; }
+.html-result.rich-content table { width: 100%; margin-block: 18px; border-collapse: collapse; }
+.html-result.rich-content :is(td, th, div) > :last-child { margin-bottom: 0; }
+.html-result.rich-content :is(h1, h2, h3):first-child { margin-top: 0; }
+.html-result.rich-content :is(h2, h3) { font-weight: 600; line-height: 1.3; margin-bottom: 10px; }
+.html-footer { border-bottom: none; }
+.html-footer span { margin-right: auto; }
+.html-footer button.html-apply { color: white; background: var(--bf-primary); }
+.html-footer button:disabled { opacity: .45; cursor: default; }
+@container (max-width: 570px) {
+  .html-bar { flex-wrap: wrap; }
+  .html-views { order: 3; width: 100%; }
+  .html-panes[data-view=Split] { grid-template-columns: minmax(0, 1fr); }
+  .html-panes[data-view=Split] > * { height: 30vh; }
+}

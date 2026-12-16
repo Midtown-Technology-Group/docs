@@ -1,12 +1,16 @@
+import { AssetIconPicker } from "@/components/AssetIcon";
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { BfAlert } from "@/components/bifrost/BfAlert";
 import { BfButton } from "@/components/bifrost/BfButton";
+import { BfCombobox } from "@/components/bifrost/BfCombobox";
 import { BfCheckbox } from "@/components/bifrost/BfSelection";
-import { BfSelect, BfTextField, BfTextarea } from "@/components/bifrost/BfField";
+import { BfTextField, BfTextarea } from "@/components/bifrost/BfField";
+import { targetOptions } from "@/lib/recordReferences";
+import { BfSelect } from "@/components/bifrost/BfSelect";
 
-export type AssetFieldType = "text" | "textbox" | "number" | "date" | "checkbox" | "select" | "header" | "url" | "tag" | "upload" | "password" | "totp" | "unknown";
-type SourceState = Pick<AssetTypeField, "key" | "name" | "type" | "required" | "show_in_list" | "default_value" | "options">;
+export type AssetFieldType = "relationship" | "text" | "textbox" | "richtext" | "number" | "date" | "checkbox" | "select" | "header" | "url" | "tag" | "upload" | "password" | "totp" | "unknown";
+type FieldDefinition = Pick<AssetTypeField, "key" | "name" | "type" | "required" | "show_in_list" | "default_value" | "options">;
 
 export type AssetTypeField = {
   key: string;
@@ -22,7 +26,7 @@ export type AssetTypeField = {
   readOnly?: boolean;
   /** The exact imported schema object, including attributes that this UI does not model. */
   source?: Record<string, unknown>;
-  sourceState?: SourceState;
+  sourceState?: FieldDefinition;
 };
 
 export type AssetTypeValues = {
@@ -32,9 +36,17 @@ export type AssetTypeValues = {
   fields: AssetTypeField[];
 };
 
+type AssetFieldTemplates = {
+  items: { id: string; assetType: string; field: FieldDefinition }[];
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+};
+
 const FIELD_TYPES: Array<{ value: AssetFieldType; label: string }> = [
-  { value: "text", label: "Text" }, { value: "textbox", label: "Text area" },
+  { value: "text", label: "Text" }, { value: "textbox", label: "Text area" }, { value: "richtext", label: "Rich text" },
   { value: "number", label: "Number" }, { value: "date", label: "Date" },
+  { value: "relationship", label: "Relationship" },
   { value: "checkbox", label: "Checkbox" }, { value: "select", label: "Dropdown" },
   { value: "url", label: "URL" }, { value: "tag", label: "Tags" },
   { value: "upload", label: "Upload reference" }, { value: "header", label: "Section header" },
@@ -52,7 +64,7 @@ function sourceAttributes(source: Record<string, unknown>): Record<string, unkno
 }
 function fieldType(value: unknown): { type: AssetFieldType; sourceType: string } {
   const sourceType = text(value).toLowerCase().replace(/[ _-]+/g, "_");
-  if (["text", "textbox", "number", "date", "checkbox", "select", "header", "url", "tag", "upload", "password", "totp"].includes(sourceType)) return { type: sourceType as AssetFieldType, sourceType };
+  if (["text", "textbox", "richtext", "number", "date", "checkbox", "select", "header", "url", "tag", "upload", "relationship", "password", "totp"].includes(sourceType)) return { type: sourceType as AssetFieldType, sourceType };
   if (["textarea", "multiline"].includes(sourceType)) return { type: "textbox", sourceType };
   if (["boolean", "bool"].includes(sourceType)) return { type: "checkbox", sourceType };
   if (["dropdown", "choice"].includes(sourceType)) return { type: "select", sourceType };
@@ -78,7 +90,7 @@ function optionsFrom(value: unknown): string[] | null {
   return options.length ? options : null;
 }
 
-function stateFor(field: AssetTypeField): SourceState {
+function stateFor(field: AssetTypeField): FieldDefinition {
   return {
     key: field.key,
     name: field.name,
@@ -109,7 +121,7 @@ function serializedField(field: AssetTypeField): Record<string, unknown> {
   setAliased(attrs, ["required"], field.required, "required");
   setAliased(attrs, ["show_in_list", "show-in-list"], field.show_in_list, "show_in_list");
   setAliased(attrs, ["default_value", "default-value"], field.default_value, "default_value");
-  setAliased(attrs, ["options"], field.type === "select" ? field.options?.filter(Boolean) ?? [] : null, "options");
+  setAliased(attrs, ["options"], ["select", "relationship"].includes(field.type) ? field.options?.filter(Boolean) ?? [] : null, "options");
   return source;
 }
 
@@ -166,12 +178,14 @@ function isReadOnly(field: AssetTypeField): boolean {
   return Boolean(field.readOnly);
 }
 
-export function AssetTypeEditor({ initial, onSave, onCancel, saving = false, sourceMapped = false }: {
+export function AssetTypeEditor({ initial, onSave, onCancel, saving = false, sourceMapped = false, assetTargets = [], fieldTemplates }: {
   initial?: Partial<AssetTypeValues>;
   onSave: (values: AssetTypeValues) => Promise<void>;
   onCancel: () => void;
   saving?: boolean;
   sourceMapped?: boolean;
+  assetTargets?: Array<{ value: string; label: string }>;
+  fieldTemplates?: AssetFieldTemplates;
 }) {
   const [values, setValues] = useState<AssetTypeValues>(() => assetTypeDefaults(initial));
   const [error, setError] = useState("");
@@ -179,6 +193,20 @@ export function AssetTypeEditor({ initial, onSave, onCancel, saving = false, sou
   useEffect(() => { setValues(JSON.parse(initialKey) as AssetTypeValues); setError(""); }, [initialKey]);
   const update = (changes: Partial<AssetTypeValues>) => setValues((current) => ({ ...current, ...changes }));
   const updateField = (index: number, changes: Partial<AssetTypeField>) => update({ fields: values.fields.map((field, position) => position === index ? { ...field, ...changes } : field) });
+  const addBlankField = () => setValues((current) => ({ ...current, fields: [...current.fields, emptyField(current.fields.length)] }));
+  const usedKeys = new Set(values.fields.map((field) => field.key.trim().toLowerCase()));
+  const templateOptions = (fieldTemplates?.items ?? []).map(({ id, assetType, field }) => {
+    const used = usedKeys.has(field.key.toLowerCase());
+    const kind = FIELD_TYPES.find(({ value }) => value === field.type)?.label ?? field.type;
+    return {
+      value: id,
+      label: field.name,
+      description: [assetType, kind, used ? "Key already in use" : null].filter(Boolean).join(" · "),
+      keywords: [field.key],
+      disabled: used,
+    };
+  });
+  const templateStatus = fieldTemplates?.loading ? "Loading existing fields…" : "No reusable fields available.";
   const move = (index: number, direction: -1 | 1) => {
     const target = index + direction;
     if (target < 0 || target >= values.fields.length || isReadOnly(values.fields[index]) || isReadOnly(values.fields[target])) return;
@@ -191,7 +219,8 @@ export function AssetTypeEditor({ initial, onSave, onCancel, saving = false, sou
       ...field,
       key: field.key.trim() || keyFor(field.name),
       name: field.name.trim(),
-      options: field.type === "select" ? field.options?.filter(Boolean) ?? [] : null,
+      default_value: ["richtext", "relationship"].includes(field.type) ? null : field.default_value,
+      options: ["select", "relationship"].includes(field.type) ? field.options?.filter(Boolean) ?? [] : null,
     });
     if (!name) { setError("Type name is required."); return; }
     if (fields.some((field) => !field.name || !field.key)) { setError("Every field needs a display name and key."); return; }
@@ -203,17 +232,47 @@ export function AssetTypeEditor({ initial, onSave, onCancel, saving = false, sou
   return <div className="grid gap-4">
     {sourceMapped && <BfAlert tone="warning" title="Mapped type">IT Glue may overwrite source-schema edits when the source changes.</BfAlert>}
     {error && <BfAlert tone="danger" title="Could not save asset type">{error}</BfAlert>}
-    <div className="grid gap-3 sm:grid-cols-2"><BfTextField label="Type name" value={values.name} onChange={(event) => update({ name: event.target.value })} /><BfTextField label="Icon" hint="Optional icon name." value={values.icon} onChange={(event) => update({ icon: event.target.value })} /></div>
+    <div className="grid items-start gap-3 sm:grid-cols-2"><BfTextField label="Type name" value={values.name} onChange={(event) => update({ name: event.target.value })} /><AssetIconPicker value={values.icon} onChange={icon => update({ icon })} /></div>
     <BfCheckbox checked={values.active} onChange={(active) => update({ active })}>Active and available for new assets</BfCheckbox>
-    <section className="grid gap-3" aria-label="Asset type fields"><div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">Fields</h3><BfButton variant="secondary" type="button" icon={<Plus size={15} />} onClick={() => update({ fields: [...values.fields, emptyField(values.fields.length)] })}>Add field</BfButton></div>
+    <section className="grid gap-3" aria-label="Asset type fields">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold">Fields</h3>
+        {fieldTemplates ? <BfCombobox
+          label="Add field"
+          actionTrigger={{ icon: <Plus size={15} /> }}
+          searchPlaceholder="Search existing fields"
+          emptyText={fieldTemplates.loading ? templateStatus : "No matching fields."}
+          options={[
+            { value: "blank-field", label: "Blank field", icon: <Plus size={15} /> },
+            ...(templateOptions.length ? templateOptions : fieldTemplates.error ? [] : [
+              { value: "template-status", label: templateStatus, disabled: true },
+            ]),
+          ]}
+          disabled={saving}
+          onValueChange={(id) => {
+            if (id === "blank-field") { addBlankField(); return; }
+            const template = fieldTemplates.items.find((item) => item.id === id);
+            if (template && !usedKeys.has(template.field.key.toLowerCase())) {
+              update({ fields: [...values.fields, { ...template.field, options: template.field.options?.slice() ?? null }] });
+            }
+          }}
+        /> : <BfButton variant="secondary" type="button" icon={<Plus size={15} />} onClick={addBlankField}>Add field</BfButton>}
+      </div>
+      {fieldTemplates?.error && (
+        <BfAlert tone="danger" title="Could not load existing fields">
+          {fieldTemplates.error}
+          <div className="mt-2"><BfButton type="button" variant="secondary" onClick={fieldTemplates.onRetry}>Retry</BfButton></div>
+        </BfAlert>
+      )}
       {values.fields.length === 0 && <p className="text-sm text-muted-foreground">Add fields to define the asset schema.</p>}
       {values.fields.map((field, index) => {
         const readOnly = isReadOnly(field);
         const readOnlyReason = PROTECTED_TYPES.has(field.type) ? "Protected source field. Its definition is retained but cannot be edited here." : "Unsupported source field. Its definition is retained unchanged.";
         return <div key={`${field.key}-${index}`} className="grid gap-3 rounded border border-[var(--bf-line)] p-3">
-          {readOnly ? <div className="rounded bg-muted p-3 text-sm"><strong>{field.name}</strong><p className="mt-1 text-muted-foreground">{readOnlyReason} Type: {field.sourceType ?? field.type}.</p></div> : <><div className="grid gap-3 sm:grid-cols-3"><BfTextField label="Field name" value={field.name} onChange={(event) => { const name = event.target.value; updateField(index, { name, key: field.key.startsWith("field_") ? keyFor(name) : field.key }); }} /><BfTextField label="Key" value={field.key} onChange={(event) => updateField(index, { key: event.target.value })} /><BfSelect label="Type" value={field.type} options={FIELD_TYPES} onChange={(event) => updateField(index, { type: event.target.value as AssetFieldType, options: event.target.value === "select" ? field.options ?? [] : null })} /></div>
+          {readOnly ? <div className="rounded bg-muted p-3 text-sm"><strong>{field.name}</strong><p className="mt-1 text-muted-foreground">{readOnlyReason} Type: {field.sourceType ?? field.type}.</p></div> : <><div className="grid gap-3 sm:grid-cols-3"><BfTextField label="Field name" value={field.name} onChange={(event) => { const name = event.target.value; updateField(index, { name, key: field.key.startsWith("field_") ? keyFor(name) : field.key }); }} /><BfTextField label="Key" value={field.key} onChange={(event) => updateField(index, { key: event.target.value })} /><BfSelect label="Type" value={field.type} options={FIELD_TYPES} onValueChange={(next) => updateField(index, { type: next as AssetFieldType, default_value: next === "relationship" ? null : field.default_value, options: next === "relationship" ? ["documents"] : next === "select" ? [] : null })} /></div>
+          {field.type === "relationship" && <BfSelect label="Target type" options={[...targetOptions, ...assetTargets]} value={field.options?.[0] ?? ""} onValueChange={target => updateField(index, { options: [target] })} />}
           {field.type === "select" && <BfTextarea label="Options" hint="One option per line." value={(field.options ?? []).join("\n")} onChange={(event) => updateField(index, { options: event.target.value.split("\n").map((option) => option.trim()).filter(Boolean) })} />}
-          {field.type !== "header" && field.type !== "upload" && <BfTextField label="Default value" value={field.default_value ?? ""} onChange={(event) => updateField(index, { default_value: event.target.value || null })} />}
+          {field.type !== "header" && field.type !== "upload" && field.type !== "relationship" && field.type !== "richtext" && <BfTextField label="Default value" value={field.default_value ?? ""} onChange={(event) => updateField(index, { default_value: event.target.value || null })} />}
           {field.type === "upload" && <p className="text-sm text-muted-foreground">Upload references are managed with attachments.</p>}
           <div className="flex flex-wrap gap-3"><BfCheckbox checked={field.required} onChange={(required) => updateField(index, { required })}>Required</BfCheckbox><BfCheckbox checked={field.show_in_list} onChange={(show_in_list) => updateField(index, { show_in_list })}>Show in list</BfCheckbox></div></>}
           <div className="flex flex-wrap gap-3"><BfButton type="button" variant="ghost" aria-label={`Move ${field.name || `field ${index + 1}`} up`} disabled={index === 0 || readOnly || isReadOnly(values.fields[index - 1])} icon={<ChevronUp size={15} />} onClick={() => move(index, -1)}>Up</BfButton><BfButton type="button" variant="ghost" aria-label={`Move ${field.name || `field ${index + 1}`} down`} disabled={index === values.fields.length - 1 || readOnly || isReadOnly(values.fields[index + 1])} icon={<ChevronDown size={15} />} onClick={() => move(index, 1)}>Down</BfButton><BfButton type="button" variant="danger" disabled={readOnly} icon={<Trash2 size={15} />} onClick={() => update({ fields: values.fields.filter((_, position) => position !== index) })}>Remove</BfButton></div>

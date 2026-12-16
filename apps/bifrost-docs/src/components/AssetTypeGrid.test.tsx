@@ -7,24 +7,26 @@ const mocks = vi.hoisted(() => ({ query: vi.fn(), get: vi.fn(), subscribe: vi.fn
 vi.mock("bifrost", () => ({ tables: { query: mocks.query, get: mocks.get, subscribe: mocks.subscribe } }));
 vi.mock("@/components/layout/useDocsOrganizations", () => ({ useDocsOrganizations: () => ({ organizationId: mocks.organizationId }) }));
 import { AssetTypeGrid, AssetTypeLink } from "./AssetTypeGrid";
+import { assetTypeCountQuery } from "@/lib/global-asset-types";
 
 function queryResult(table: string, options: Record<string, unknown>) {
   if (table === "docs-flexible-asset-types") return { table_id: "types-uuid", documents: [{ id: "type-1", data: { name: "Endpoints", fields: [], organization_id: "org-a" } }], total: 1 };
-  if (table === "docs-flexible-assets") return { table_id: "assets-uuid", documents: [], total: 3 };
+  if (table === "docs-assets") return { table_id: "assets-uuid", documents: [], total: 3 };
   throw new Error(`unexpected ${table} ${JSON.stringify(options)}`);
 }
 
 afterEach(() => { cleanup(); mocks.query.mockReset(); mocks.get.mockReset(); mocks.subscribe.mockReset(); mocks.organizationId = "org-a"; });
 
 describe("asset type realtime data", () => {
-  it("preserves the original inclusive asset browse grid count", async () => {
-    mocks.query.mockImplementation(async (table: string, options: { where?: Record<string, unknown> }) => table === "docs-flexible-assets"
+  it("counts enabled assets with the same shared rule as the sidebar", async () => {
+    mocks.query.mockImplementation(async (table: string, options: { where?: Record<string, unknown> }) => table === "docs-assets"
       ? { table_id: "assets-uuid", documents: [], total: (options.where?.is_enabled as { ne?: boolean })?.ne === false ? 2 : 3 }
       : queryResult(table, options));
     mocks.subscribe.mockReturnValue(vi.fn());
     render(<AssetTypeGrid onSelect={vi.fn()} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: /Endpoints/ }).querySelector(".tabular-nums")).toHaveTextContent(/^3$/));
-    for (const [, options] of mocks.query.mock.calls.filter(([table]) => table === "docs-flexible-assets")) expect(options.where?.is_enabled).toBeUndefined();
+    await waitFor(() => expect(screen.getByRole("button", { name: /Endpoints/ }).querySelector(".tabular-nums")).toHaveTextContent(/^2$/));
+    const { targets, sharedWhere } = assetTypeCountQuery([{ id: "type-1", typeIds: ["type-1"] }], "org-a");
+    for (const [, options] of mocks.query.mock.calls.filter(([table]) => table === "docs-assets")) expect(options.where).toEqual({ ...sharedWhere, ...targets[0].where });
   });
 
   it("counts each shared imported type once across a provider's organization copies", async () => {
@@ -38,8 +40,8 @@ describe("asset type realtime data", () => {
     render(<AssetTypeGrid onSelect={vi.fn()} />);
     expect(await screen.findAllByRole("button", { name: /Endpoints/ })).toHaveLength(1);
     expect(screen.getByText("1,537")).toBeInTheDocument();
-    expect(mocks.query.mock.calls.filter(([table]) => table === "docs-flexible-assets")).toHaveLength(1);
-    expect(mocks.query).toHaveBeenCalledWith("docs-flexible-assets", expect.objectContaining({ where: { flexible_asset_type_id: { in: copies.map(row => row.id) } } }));
+    expect(mocks.query.mock.calls.filter(([table]) => table === "docs-assets")).toHaveLength(1);
+    expect(mocks.query).toHaveBeenCalledWith("docs-assets", expect.objectContaining({ where: { is_enabled: { ne: false }, flexible_asset_type_id: { in: copies.map(row => row.id) } } }));
   });
 
   it("subscribes using canonical scoped type and asset UUIDs", async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Loader2, Plus, Trash2 } from "lucide-react";
-import { tables } from "bifrost";
+import { tables } from "@/lib/data";
 import { BfAlert } from "./bifrost/BfAlert";
 import { BfButton } from "./bifrost/BfButton";
 import { BfCombobox, type BfComboboxOption } from "./bifrost/BfCombobox";

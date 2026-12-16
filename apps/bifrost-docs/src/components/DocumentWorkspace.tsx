@@ -6,13 +6,15 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "
 import { DocumentSidebar } from "./DocumentSidebar";
 import { useDocsOrganizations } from "./layout/useDocsOrganizations";
 import { useDocumentNavigationState } from "./useDocumentNavigationState";
+import { DocumentIndexProvider, useDocumentIndex } from "./wiki/documentIndex";
 import "./DocumentWorkspace.css";
 
 const WIDTH_KEY = "bifrost-docs-document-pane-width";
 const clampWidth = (width: number) => Math.min(480, Math.max(180, width));
 
-export function DocumentWorkspace({ children, canWrite, enabled = true, selectedFolderId = null, onSelect }: {
+export function DocumentWorkspace({ children, canWrite, isAdmin = false, enabled = true, selectedFolderId = null, onSelect }: {
   children: ReactNode;
+  isAdmin?: boolean;
   canWrite: boolean;
   enabled?: boolean;
   selectedFolderId?: string | null;
@@ -20,13 +22,14 @@ export function DocumentWorkspace({ children, canWrite, enabled = true, selected
 }) {
   const { organizationId, viewerId } = useDocsOrganizations();
   const navigationState = useDocumentNavigationState(organizationId, viewerId);
+  const index = useDocumentIndex(enabled ? organizationId : "", viewerId);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth < 1024);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [width, setWidth] = useState(() => {
-    try { const stored = Number(localStorage.getItem(WIDTH_KEY)); return stored ? clampWidth(stored) : 256; }
-    catch { return 256; }
+    try { const stored = Number(localStorage.getItem(WIDTH_KEY)); return stored ? clampWidth(stored) : 288; }
+    catch { return 288; }
   });
   const drag = useRef<{ start: number; width: number } | null>(null);
 
@@ -46,8 +49,8 @@ export function DocumentWorkspace({ children, canWrite, enabled = true, selected
     else navigate(`/org/${encodeURIComponent(organizationId)}/documents${folderId ? `?folder=${encodeURIComponent(folderId)}` : ""}`);
     setDrawerOpen(false);
   }
-  const folders = <DocumentSidebar canWrite={canWrite} selectedFolderId={selectedFolderId} onSelect={chooseFolder} onNavigate={() => setDrawerOpen(false)} state={navigationState} />;
-  return <div className={`document-workspace${hasNavigation && !compact ? " has-navigation" : ""}`} style={{ "--docs-document-pane-width": `${width}px` } as React.CSSProperties}>
+  const folders = <DocumentSidebar isAdmin={isAdmin} canWrite={canWrite} selectedFolderId={selectedFolderId} onSelect={chooseFolder} onNavigate={() => setDrawerOpen(false)} state={navigationState} />;
+  return <DocumentIndexProvider value={index}><div className={`document-workspace${hasNavigation && !compact ? " has-navigation" : ""}`} style={{ "--docs-document-pane-width": `${width}px` } as React.CSSProperties}>
     {hasNavigation && (compact ? <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
       <DialogTrigger asChild><Button variant="ghost" className="document-workspace__browse"><FolderTree size={16} aria-hidden="true" />Browse folders</Button></DialogTrigger>
       <DialogContent showCloseButton={false} aria-describedby={undefined} className="document-workspace__drawer left-0 top-0 translate-x-0 translate-y-0">
@@ -66,5 +69,5 @@ export function DocumentWorkspace({ children, canWrite, enabled = true, selected
       onLostPointerCapture={() => { drag.current = null; }}
     />}
     <div className="document-workspace__content">{children}</div>
-  </div>;
+  </div></DocumentIndexProvider>;
 }

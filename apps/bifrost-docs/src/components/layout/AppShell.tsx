@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PanelLeft } from "lucide-react";
 import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
 import { DocsOrganizationsProvider, type DocsOrganizationViewer } from "./useDocsOrganizations";
@@ -19,17 +20,29 @@ export function AppShell({ children, isAdmin, viewer }: { children: React.ReactN
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // The SDK header grows a section-link row on wider screens; publish its real height
+  // so full-height panes below it never assume a fixed header.
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const header = shellRef.current?.querySelector<HTMLElement>(".docs-shell__header");
+    if (!header || typeof ResizeObserver === "undefined") return;
+    const publish = () => shellRef.current?.style.setProperty("--docs-header-height", `${Math.round(header.getBoundingClientRect().height)}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <DocsOrganizationsProvider viewer={viewer}>
-      <div className="docs-shell" data-density="compact">
+      <div ref={shellRef} className="docs-shell" data-density="compact">
         <Sidebar
           isMobileMenuOpen={isMobileMenuOpen}
           setIsMobileMenuOpen={setIsMobileMenuOpen}
-          isAdmin={isAdmin}
           onSearchClick={() => setSearchOpen(true)}
         />
-        <Header onMobileMenuToggle={() => setIsMobileMenuOpen(true)} searchOpen={searchOpen} onSearchOpenChange={setSearchOpen} />
-        <main className="docs-shell__main">{children}</main>
+        <Header isAdmin={isAdmin} searchOpen={searchOpen} onSearchOpenChange={setSearchOpen} />
+        <main className="docs-shell__main"><button type="button" className="docs-shell__browse" onClick={() => setIsMobileMenuOpen(true)} aria-haspopup="dialog"><PanelLeft size={16} aria-hidden="true" />Browse</button>{children}</main>
       </div>
     </DocsOrganizationsProvider>
   );

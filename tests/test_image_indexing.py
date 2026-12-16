@@ -175,7 +175,8 @@ def _document(env, refs: list[str], **overrides) -> None:
             "source_system": "itglue",
             "source_id": "source-1",
             "name": "VPN",
-            "rendered_content": body,
+            "content": body,
+            "restricted": False,
             **overrides,
         },
     )

@@ -30,7 +30,7 @@ def status_store(monkeypatch):
 @pytest.mark.parametrize("recovery_status", ["queued", "waiting", "running", "cancelling"])
 async def test_default_selects_active_recovery_instead_of_newer_completed_verification(status_store, recovery_status):
     status_store([
-        row("verification", status="completed", mode="bulk", bifrost_organization_ids=["northern-star"]),
+        row("verification", status="completed", mode="bulk", bifrost_organization_ids=["provider"]),
         row("bulk", status="completed_with_errors", mode="bulk", recovery={"status": recovery_status}),
     ])
     result = await migration.docs_migration_status()
@@ -54,7 +54,7 @@ async def test_default_prefers_newest_active_work_and_then_newest_terminal_run(s
 @pytest.mark.asyncio
 async def test_explicit_selection_is_preserved_and_picker_excludes_operational_payloads(status_store, monkeypatch):
     selected = row("selected", status="completed", mode="proof", started_at="2026-10-02T12:00:00Z",
-                   bifrost_organization_ids=["northern-star"], resource_types=["documents"],
+                   bifrost_organization_ids=["provider"], resource_types=["documents"],
                    recovery={"status": "completed", "secret_key": "must-not-be-in-picker", "groups": []},
                    mapping_queue=[{"source": "private"}], last_error="private-source-detail")
     status_store([row("active", status="running"), selected])

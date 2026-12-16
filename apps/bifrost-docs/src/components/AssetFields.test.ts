@@ -19,6 +19,13 @@ const fields = [
 ];
 
 describe("flexible asset field helpers", () => {
+  it("distinguishes clearing a relationship from omitting an existing trait", () => {
+    const schema = safeAssetFields([{ key: "site", name: "Site", type: "relationship", options: ["locations"], required: true }]);
+    expect(validateAssetTraits(schema, { site: "" })).toEqual({ site: "Site is required." });
+    expect(safeAssetTraits(schema, { site: "" })).toEqual({ site: null });
+    expect(safeAssetTraits(schema, {})).toEqual({});
+  });
+
   it("keeps safe IT Glue definitions and supplies type-aware defaults", () => {
     expect(safeAssetFields(fields).map((field) => field.key)).toEqual(["host", "enabled", "tier", "section", "portal", "labels", "manual"]);
     expect(assetFieldDefaults(fields, { host: "edge-1" })).toEqual({
@@ -69,4 +76,13 @@ describe("flexible asset field helpers", () => {
     });
     expect(displayAssetValue({ type: "checkbox" }, false)).toBe("No");
   });
+});
+
+it("preserves rich markup for editing, renders a text summary, and sends explicit clears", () => {
+  const fields = safeAssetFields([{ key: "guide", name: "Guide", type: "richtext", required: true }]);
+  const guide = '<p>Read <span data-docs-record="documents:guide">Linked record</span></p>';
+  expect(safeAssetTraits(fields, { guide })).toEqual({ guide });
+  expect(displayAssetValue(fields[0], guide)).toBe("Read Linked record");
+  expect(safeAssetTraits(fields, { guide: "" })).toEqual({ guide: null });
+  expect(validateAssetTraits(fields, { guide: null })).toHaveProperty("guide");
 });

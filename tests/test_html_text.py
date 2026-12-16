@@ -68,7 +68,8 @@ def test_secret_checks_cover_markup_and_inlined_descriptions() -> None:
         "source_system": "itglue",
         "source_id": "source-1",
         "name": "Portal",
-        "rendered_content": '<p>Sign in <img src="bifrost-attachment:img-1"></p>',
+        "content": '<p>Sign in <img src="bifrost-attachment:img-1"></p>',
+        "restricted": False,
     }
     clean = project_document(row, organization_id="org-a", document_id="document-1")
     assert clean.entry is not None
@@ -84,7 +85,7 @@ def test_secret_checks_cover_markup_and_inlined_descriptions() -> None:
     assert leaked.reason == "sensitive_content"
 
     in_markup = project_document(
-        {**row, "rendered_content": '<a href="https://x.test/?api_key=abcdef123456">portal</a>'},
+        {**row, "content": '<a href="https://x.test/?api_key=abcdef123456">portal</a>'},
         organization_id="org-a",
         document_id="document-1",
     )
@@ -94,7 +95,7 @@ def test_secret_checks_cover_markup_and_inlined_descriptions() -> None:
 
 def test_empty_markup_is_not_indexed() -> None:
     decision = project_document(
-        {"organization_id": "org-a", "source_id": "s", "rendered_content": "<p> </p><div></div>"},
+        {"organization_id": "org-a", "source_id": "s", "restricted": False, "content": "<p> </p><div></div>"},
         organization_id="org-a",
         document_id="document-1",
     )

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from functions import migration
-from modules.migration_core import stable_id
+from modules.migration_core import presentation_fingerprint, stable_id
 
 
 def image(image_id="77"):
@@ -50,7 +50,7 @@ def test_existing_section_html_is_preserved_without_an_extra_gallery():
 
 @pytest.mark.parametrize("unavailable", [[], [image("99")]])
 def test_unhydrated_image_metadata_cannot_create_a_managed_reference(unavailable):
-    assert migration._document_presentation(source(), "org-a", unavailable) == migration._document_source_presentation(source())
+    assert migration._document_presentation(source(), "org-a", unavailable) == ("<p>Before</p>\n<p>After</p>",) * 2
 
 
 def test_image_alt_text_is_escaped_without_creating_attributes():
@@ -69,23 +69,51 @@ async def test_backfill_adds_image_sections_to_unchanged_raw_or_managed_source(m
     value = source()
     value["_sections"][0]["attributes"].update(content='<img src="/developer/images/99">', **{"rendered-content": '<img src="/developer/images/99">'})
     images = [image(), image("99")]
-    content, rendered = migration._document_source_presentation(value)
+    content, _ = migration._document_source_presentation(value)
     if already_managed:
         content = migration.normalize_document_image_references(content, images, "org-a")
-        rendered = migration.normalize_document_image_references(rendered, images, "org-a")
     update = AsyncMock()
     monkeypatch.setattr(migration.tables, "update", update)
-    await migration._backfill_document_image_references("org-a", "doc-a", {"raw": value, "content": content, "rendered_content": rendered}, value, images)
+    await migration._backfill_document_image_references("org-a", "doc-a", {"content": content, "presentation_fingerprint": presentation_fingerprint(content)}, value, images)
     update.assert_awaited_once()
-    assert reference() in update.call_args.args[2]["content"]
-    assert reference("99") in update.call_args.args[2]["rendered_content"]
+    written = update.call_args.args[2]
+    assert reference() in written["content"] and reference("99") in written["content"]
+    assert written["presentation_fingerprint"] == presentation_fingerprint(written["content"])
 
 
 @pytest.mark.asyncio
 async def test_image_section_backfill_preserves_local_content_edits(monkeypatch):
     value = source()
-    content, rendered = migration._document_source_presentation(value)
+    content, _ = migration._document_source_presentation(value)
     update = AsyncMock()
     monkeypatch.setattr(migration.tables, "update", update)
-    await migration._backfill_document_image_references("org-a", "doc-a", {"raw": value, "content": content + "<p>Local edit</p>", "rendered_content": rendered}, value, [image()])
+    await migration._backfill_document_image_references("org-a", "doc-a", {"content": content + "<p>Local edit</p>", "presentation_fingerprint": presentation_fingerprint(content)}, value, [image()])
     update.assert_not_awaited()
+
+
+def section(kind, content="", sort=0, **extra):
+    return {"attributes": {"resource-type": kind, "content": content, "sort": sort, **extra}}
+
+
+def test_steps_render_as_one_numbered_procedure_with_their_screenshots():
+    value = {"id": "42", "attributes": {}, "_sections": [
+        section("Document::Step", "<div>Log in.</div>", 0, **{"document-images": [image("1")]}),
+        section("Document::Step", "<div>Click New User.</div>", 1, **{"document-images": [image("2")]}),
+        section("Document::Heading", "Second part", 2, level=2),
+        section("Document::Step", "<div>Invite them.</div>", 3),
+    ]}
+    content, _ = migration._document_presentation(value, "org-a", [image("1"), image("2")])
+    assert content.count('<ol class="docs-steps"') == 2
+    assert '<ol class="docs-steps" start="3">' in content
+    assert content.index("Log in.") < content.index(reference("1")) < content.index("Click New User.") < content.index(reference("2"))
+    assert "<h2>Second part</h2>" in content
+    assert content.index("</ol>") < content.index("<h2>") < content.index("Invite them.")
+
+
+def test_sections_follow_their_sort_order_and_heading_text_is_escaped():
+    value = {"id": "42", "attributes": {}, "_sections": [
+        section("Document::Text", "<p>Body</p>", 1),
+        section("Document::Heading", "Q&amp;A <script> R&D", 0, level=9),
+    ]}
+    content, _ = migration._document_presentation(value, "org-a", [])
+    assert content == "<h6>Q&amp;A &lt;script&gt; R&amp;D</h6>\n<p>Body</p>"

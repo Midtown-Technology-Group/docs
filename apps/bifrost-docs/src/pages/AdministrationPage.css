@@ -1,0 +1,9 @@
+.administration-page__list { display: grid; gap: 10px; max-width: 760px; margin: 0; padding: 0; list-style: none; }
+.administration-page__item { display: grid; grid-template-columns: 36px minmax(0, 1fr) 16px; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--bf-line); border-radius: var(--bf-radius-surface); background: var(--bf-paper); color: var(--bf-ink); text-decoration: none; transition: border-color var(--bf-motion-feedback) var(--bf-ease-standard), background var(--bf-motion-feedback) var(--bf-ease-standard); }
+.administration-page__item:hover { border-color: var(--bf-line-strong); background: var(--bf-cool); }
+.administration-page__item:focus-visible { outline: 2px solid var(--bf-primary); outline-offset: 2px; }
+.administration-page__icon { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--bf-radius-control); background: color-mix(in srgb, var(--bf-primary) 10%, transparent); color: var(--bf-primary); }
+.administration-page__copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.administration-page__copy strong { font-size: 14px; }
+.administration-page__copy small { color: var(--bf-muted); font-size: 12px; line-height: 1.45; }
+.administration-page__chevron { color: var(--bf-muted); }

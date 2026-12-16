@@ -5,6 +5,7 @@ apps:
     name: Bifrost Docs
     description: Tenant-safe documentation with an Administrator-only resumable IT Glue migration area.
     path: apps/bifrost-docs
+    logo: public/bifrost-logo.svg
     app_model: standalone_v2
     access_level: role_based
     role_names:

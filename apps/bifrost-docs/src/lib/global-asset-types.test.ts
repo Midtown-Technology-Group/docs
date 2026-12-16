@@ -39,10 +39,29 @@ const importedB = { id: "destination-b", data: { name: "Endpoints", source_syste
     expect(groups?.[0]?.typeIds).toEqual(["destination-a", "destination-b"]);
     expect(query).toHaveBeenNthCalledWith(3, "docs-flexible-asset-types", expect.objectContaining({ offset: 2, limit: 1 }));
   });
-  it("keeps the organization constraint while loading a scoped type directory", async () => {
+  it("reads the one shared type library in every scope", async () => {
     const query = vi.fn().mockResolvedValue({ documents: [importedB], table_id: "types-uuid" });
     await loadGlobalAssetTypeGroups(query, "org-b");
-    expect(query).toHaveBeenCalledWith("docs-flexible-asset-types", expect.objectContaining({ where: { organization_id: "org-b" } }));
+    expect(query.mock.calls[0][1]).not.toHaveProperty("where");
   });
 
+});
+
+describe("shared custom asset count rule", () => {
+  it("counts enabled records per type group, scoped to the organization when one is selected", async () => {
+    const { assetTypeCountQuery, loadAssetTypeCounts } = await import("./global-asset-types");
+    const groups = [{ id: "apps", typeIds: ["apps"] }, { id: "azure", typeIds: ["azure-a", "azure-b"] }];
+    expect(assetTypeCountQuery(groups, "org-a")).toEqual({
+      targets: [
+        { key: "apps", table: "docs-assets", where: { flexible_asset_type_id: { in: ["apps"] } } },
+        { key: "azure", table: "docs-assets", where: { flexible_asset_type_id: { in: ["azure-a", "azure-b"] } } },
+      ],
+      sharedWhere: { is_enabled: { ne: false }, organization_id: "org-a" },
+    });
+    expect(assetTypeCountQuery(groups, "").sharedWhere).toEqual({ is_enabled: { ne: false } });
+    // 39 records exist, 10 of them disabled: every surface reports 29.
+    const query = async (_table: string, options: Record<string, unknown>) => ({ total: (options.where as { is_enabled?: unknown }).is_enabled ? 29 : 39, table_id: "assets" });
+    const snapshot = await loadAssetTypeCounts(query, groups.slice(0, 1), "org-a");
+    expect(snapshot.counts).toEqual({ apps: 29 });
+  });
 });

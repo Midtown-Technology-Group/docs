@@ -7,34 +7,36 @@ const mocks = vi.hoisted(() => ({ query: vi.fn(), subscribe: vi.fn(() => vi.fn()
 vi.mock("bifrost", () => ({ tables: mocks, useWorkflowMutation: () => ({ loading: false, mutate: vi.fn() }) }));
 vi.mock("@/components/layout/useDocsOrganizations", () => ({ useDocsOrganizations: () => ({ organizations: [{ id: "org-a", name: "Organization A" }], organizationId: "org-a", setOrganizationId: vi.fn(), loading: false }) }));
 
+import { CONFIGURATION_ASSET_TYPE_ID } from "@/lib/catalog";
 import { SettingsRoutes } from "./SettingsPage";
 afterEach(() => { cleanup(); mocks.query.mockReset(); mocks.subscribe.mockClear(); });
 
-function renderTaxonomy() {
-  mocks.query.mockImplementation(async (table: string) => ({ table_id: table, documents: [{ id: table, data: { name: table === "docs-configuration-types" ? "Server" : "In service", source_system: "bifrost" } }] }));
-  return render(<MemoryRouter initialEntries={["/settings/configuration-types"]}><Routes><Route path="/settings/*" element={<SettingsRoutes isAdmin />} /></Routes></MemoryRouter>);
+function renderTypes() {
+  mocks.query.mockResolvedValue({ table_id: "types", documents: [
+    { id: CONFIGURATION_ASSET_TYPE_ID, data: { name: "Configurations", source_system: "bifrost", fields: [] } },
+    { id: "type-2", data: { name: "Licenses", source_system: "bifrost", fields: [] } },
+  ], total: 2 });
+  return render(<MemoryRouter initialEntries={["/settings/custom-asset-types"]}><Routes><Route path="/settings/*" element={<SettingsRoutes isAdmin />} /></Routes></MemoryRouter>);
 }
 
-describe("settings taxonomy navigation", () => {
-  it("uses the settings navigation once instead of duplicating it inside the section", async () => {
-    renderTaxonomy();
-    await screen.findByText("Server");
-    expect(screen.queryByRole("tablist", { name: "Taxonomy kind" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Configuration types" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New Configuration type" })).toBeInTheDocument();
+describe("shared asset type settings", () => {
+  it("lists both types together with no separate configuration taxonomy", async () => {
+    renderTypes();
+    expect(await screen.findByText("Configurations")).toBeVisible();
+    expect(screen.getByText("Licenses")).toBeVisible();
+    expect(screen.getByRole("button", { name: "New asset type" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Configuration statuses" })).toBeNull();
+    expect(mocks.query).toHaveBeenCalledWith("docs-flexible-asset-types", expect.objectContaining({ order_by: "name" }));
   });
 
-  it("switches the queried table and creation action when the settings route changes", async () => {
-    renderTaxonomy();
-    await screen.findByText("Server");
-    fireEvent.change(screen.getByRole("combobox", { name: "Settings section" }), { target: { value: "/settings/configuration-statuses" } });
-    expect(await screen.findByText("In service")).toBeInTheDocument();
-    expect(screen.queryByText("Server")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New Configuration status" })).toBeInTheDocument();
-    expect(mocks.query).toHaveBeenCalledWith("docs-configuration-statuses", expect.objectContaining({ where: { organization_id: "org-a" } }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Settings section" }), { target: { value: "/settings/configuration-types" } });
-    expect(await screen.findByText("Server")).toBeInTheDocument();
-    expect(screen.queryByText("In service")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New Configuration type" })).toBeInTheDocument();
+  it("opens the same field editor for either type", async () => {
+    renderTypes();
+    const edit = await screen.findAllByRole("button", { name: "Edit" });
+    expect(edit).toHaveLength(2);
+    fireEvent.click(edit[0]);
+    expect(await screen.findByText("Edit Configurations")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Edit" }))[1]);
+    expect(await screen.findByText("Edit Licenses")).toBeVisible();
   });
 });

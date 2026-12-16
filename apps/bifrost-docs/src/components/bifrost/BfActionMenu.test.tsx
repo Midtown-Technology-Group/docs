@@ -29,3 +29,9 @@ it("keeps a nested action menu keyboard accessible inside the modal focus bounda
   fireEvent.keyDown(trigger, { key: "Escape" });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+
+it("supports a visible menu label without changing the accessible name", () => {
+  render(<BfActionMenu label="More formatting" triggerLabel="More" items={[{ value: "table", label: "Insert table" }]} onSelect={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "More formatting" })).toHaveTextContent("More");
+});

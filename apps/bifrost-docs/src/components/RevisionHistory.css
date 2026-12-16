@@ -1,0 +1,16 @@
+.revision-history { display: grid; gap: 12px; min-width: 0; }
+.revision-history__muted { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--bf-muted); font-size: 13px; }
+.revision-history__list { display: grid; margin: 0; padding: 0; list-style: none; max-height: min(60dvh, 32rem); overflow-y: auto; }
+.revision-history__list > li { padding: 8px 0; border-top: 1px solid var(--bf-line); }
+.revision-history__list > li:first-child { border-top: 0; }
+.revision-history__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.revision-history__toggle { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--bf-ink); font: inherit; text-align: left; cursor: pointer; }
+.revision-history__toggle span { display: grid; }
+.revision-history__toggle strong { font-size: 13px; font-weight: 500; }
+.revision-history__toggle small { color: var(--bf-muted); font-size: 12px; }
+.revision-history__changed { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 4px; }
+.revision-history__confirm { display: flex; gap: 6px; }
+.revision-history__values { display: grid; gap: 4px; margin: 8px 0 0 20px; font-size: 12.5px; }
+.revision-history__values div { display: grid; grid-template-columns: minmax(90px, 30%) minmax(0, 1fr); gap: 8px; }
+.revision-history__values dt { color: var(--bf-muted); text-transform: capitalize; }
+.revision-history__values dd { margin: 0; overflow-wrap: anywhere; }

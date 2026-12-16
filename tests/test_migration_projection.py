@@ -6,8 +6,12 @@ import pytest
 
 from functions import migration
 from modules.migration_core import (
+    shared_asset_type_id,
     RESOURCE_SPECS,
     flexible_asset_cursor_key,
+    flexible_asset_secret_refs,
+    hydrated_document_content_fingerprint,
+    presentation_fingerprint,
     source_detail_path,
     stable_id,
 )
@@ -145,19 +149,148 @@ async def test_flexible_asset_processing_redacts_password_kinds_and_ambiguous_ri
     )
 
     assert result == "succeeded"
-    row = next(data for table, _, data in upserts if table == "docs-flexible-assets")
+    row = next(data for table, _, data in upserts if table == "docs-assets")
 
-    assert row["flexible_asset_type_id"] == stable_id(
-        "org-a", "flexible_asset_types", "type-9"
-    )
+    # Assets point at the one shared row for their IT Glue type, not a per-organization copy.
+    assert row["flexible_asset_type_id"] == shared_asset_type_id("type-9")
+    assert "asset_kind" not in row
     assert row["secret_fields"] == ["admin-password", "unmapped-rich-value"]
     assert row["secret_ciphertext"] is None
     assert row["traits"]["admin-password"] == "[REDACTED]"
     assert row["traits"]["hostname"] == "fw-01"
     assert row["traits"]["unmapped-rich-value"] == "[REDACTED]"
     assert row["raw"]["attributes"]["traits"]["admin-password"] == "[REDACTED]"
+    assert row["secret_refs"] == {}
     assert "never-table-this" not in str(row)
     assert "also-never-table-this" not in str(row)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("resource_type", "source"),
+    [
+        (
+            "configurations",
+            {"id": "configuration-1", "attributes": {"name": "Edge firewall"}},
+        ),
+        (
+            "flexible_assets",
+            {
+                "id": "flexible-asset-1",
+                "attributes": {
+                    "name": "Router inventory",
+                    "flexible-asset-type-id": "router-type",
+                    "traits": {},
+                },
+            },
+        ),
+    ],
+)
+async def test_asset_migration_writes_the_shared_table_with_its_logical_kind(
+    monkeypatch, resource_type, source
+) -> None:
+    """Configurations and flexible assets share storage without sharing identity."""
+    upserts: list[tuple[str, str, dict]] = []
+
+    async def get(table, row_id):
+        if table == "docs-flexible-asset-types":
+            return SimpleNamespace(data={"fields": []})
+        return None
+
+    async def upsert(table, row_id, data):
+        upserts.append((table, row_id, data))
+
+    async def no_op(*args, **kwargs):
+        return None
+
+    async def hydrate(*args, **kwargs):
+        return source, [], []
+
+    monkeypatch.setattr(migration.tables, "get", get)
+    monkeypatch.setattr(migration.tables, "upsert", upsert)
+    monkeypatch.setattr(migration.tables, "update", no_op)
+    monkeypatch.setattr(migration, "_hydrate_resource", hydrate)
+    monkeypatch.setattr(migration, "_prune_owned_children", no_op)
+
+    result = await migration._process_resource(
+        object(), "run-1", "itglue-1", "org-a", _spec(resource_type), source, "bulk"
+    )
+
+    assert result == "succeeded"
+    row_id = stable_id("org-a", resource_type, source["id"])
+    row = next(data for table, written_id, data in upserts if (table, written_id) == ("docs-assets", row_id))
+    assert "asset_kind" not in row
+    if resource_type == "configurations":
+        assert row["flexible_asset_type_id"]
+
+
+def test_configuration_projection_is_a_seeded_flexible_asset_without_legacy_columns() -> None:
+    row = migration._domain_row(
+        _spec("configurations"),
+        {"id": "configuration-1", "attributes": {"name": "Edge firewall", "hostname": "edge-01"}},
+        "org-a",
+        stable_id("org-a", "configurations", "configuration-1"),
+    )
+
+    assert row["flexible_asset_type_id"] == migration.assets.CONFIGURATION_TYPE_ID
+    assert row["traits"]["hostname"] == "edge-01"
+    assert "asset_kind" not in row and "hostname" not in row
+
+
+@pytest.mark.asyncio
+async def test_configuration_import_reports_a_deleted_seeded_type(monkeypatch) -> None:
+    updates = []
+
+    async def get(*_args, **_kwargs):
+        return None
+
+    async def upsert(*_args, **_kwargs):
+        return None
+
+    async def update(*args):
+        updates.append(args)
+
+    monkeypatch.setattr(migration.tables, "get", get)
+    monkeypatch.setattr(migration.tables, "upsert", upsert)
+    monkeypatch.setattr(migration.tables, "update", update)
+    result = await migration._process_resource(
+        object(), "run-1", "itglue-1", "org-a", _spec("configurations"),
+        {"id": "configuration-1", "attributes": {"name": "Edge firewall"}}, "bulk",
+    )
+
+    assert result == "failed"
+    assert "seeded configuration asset type was deleted" in updates[-1][2]["error_message"]
+
+
+@pytest.mark.asyncio
+async def test_asset_migration_rejects_an_existing_row_of_the_other_logical_kind(monkeypatch) -> None:
+    """A shared-table ID must never allow a configuration write to alter a custom asset."""
+    source = {"id": "configuration-1", "attributes": {"name": "Edge firewall"}}
+    destination_id = stable_id("org-a", "configurations", source["id"])
+    upserts: list[tuple[str, str, dict]] = []
+
+    async def get(table, row_id):
+        if (table, row_id) == ("docs-assets", destination_id):
+            return SimpleNamespace(data={
+                "organization_id": "org-a",
+                "source_system": "itglue",
+                "source_id": source["id"],
+                "asset_kind": "flexible-assets",
+            })
+        return None
+
+    async def upsert(table, row_id, data):
+        upserts.append((table, row_id, data))
+
+    monkeypatch.setattr(migration.tables, "get", get)
+    monkeypatch.setattr(migration.tables, "upsert", upsert)
+
+    result = await migration._process_resource(
+        object(), "run-1", "itglue-1", "org-a", _spec("configurations"), source, "bulk"
+    )
+
+    assert result == "skipped"
+    assert not [entry for entry in upserts if entry[0] == "docs-assets"]
 
 
 def test_password_projection_keeps_only_metadata_and_source_link() -> None:
@@ -369,16 +502,18 @@ def test_document_projection_rewrites_only_hydrated_image_attributes_to_managed_
     image_35 = f"bifrost-attachment:{stable_id('org-a', 'document_image', '35')}"
     assert f'src="{image_34}"' in row["content"]
     assert f'data-src="{image_35}"' in row["content"]
-    assert f'src="{image_35}"' in row["rendered_content"]
     assert 'src="/developer/images/unknown"' in row["content"]
     assert '<a href="https://source.test/image-35?token=secret">source</a>' in row["content"]
     assert "https://source.test/images/34 as text" in row["content"]
-    assert row["raw"] == source
+    assert "rendered_content" not in row
+    assert row["raw"] == {"id": "document-1", "attributes": {"name": "Guide"}}
+    assert row["source_content_fingerprint"] == hydrated_document_content_fingerprint(source)
+    assert row["presentation_fingerprint"] == presentation_fingerprint(row["content"])
 
 
 
 @pytest.mark.asyncio
-async def test_child_only_image_backfill_requires_stored_presentation_to_equal_raw_source(monkeypatch) -> None:
+async def test_child_only_image_backfill_requires_body_to_match_what_the_sync_wrote(monkeypatch) -> None:
     raw_source = {
         "id": "document-1",
         "attributes": {"name": "Guide"},
@@ -396,9 +531,8 @@ async def test_child_only_image_backfill_requires_stored_presentation_to_equal_r
     monkeypatch.setattr(migration.tables, "update", update)
     images = [{"id": "34", "attributes": {"original-src": "https://source.test/image-34"}}]
     destination = {
-        "raw": raw_source,
         "content": '<img src="/developer/images/34">',
-        "rendered_content": '<img src="/developer/images/34">',
+        "presentation_fingerprint": presentation_fingerprint('<img src="/developer/images/34">'),
     }
 
     await migration._backfill_document_image_references(
@@ -406,7 +540,7 @@ async def test_child_only_image_backfill_requires_stored_presentation_to_equal_r
     )
 
     reference = f"bifrost-attachment:{stable_id('org-a', 'document_image', '34')}"
-    assert updates == [{"content": f'<img src="{reference}">', "rendered_content": f'<img src="{reference}">'}]
+    assert updates == [{"content": f'<img src="{reference}">', "presentation_fingerprint": presentation_fingerprint(f'<img src="{reference}">')}]
 
     updates.clear()
     await migration._backfill_document_image_references(
@@ -415,3 +549,75 @@ async def test_child_only_image_backfill_requires_stored_presentation_to_equal_r
         raw_source, images,
     )
     assert updates == []
+
+
+def test_stored_raw_drops_embedded_included_records():
+    from modules.itglue_api import scrub_secrets
+    from modules.migration_core import stored_source_projection
+    source = {"id": "1", "attributes": {"name": "Asset"}, "_included": [{"type": "passwords", "attributes": {"notes": "door code", "username": "admin"}}]}
+    stored = stored_source_projection(source, scrub_secrets)
+    assert stored == {"id": "1", "attributes": {"name": "Asset"}}
+    assert "door code" not in str(stored)
+
+
+def test_relationship_raw_keeps_identifiers_only():
+    from modules.itglue_api import scrub_secrets
+    from modules.migration_core import relationship_source_projection
+    item = {"id": "rel-1", "type": "related-items", "attributes": {
+        "resource-id": 9, "resource-type": "Document", "destination-id": 4, "destination-type": "Configuration",
+        "resource-name": "Payroll runbook", "notes": "ask Bob for the vault code", "resource-url": "https://x.itglue.com/1",
+    }}
+    stored = relationship_source_projection(item, scrub_secrets)
+    assert stored["id"] == "rel-1" and stored["type"] == "related-items"
+    assert set(stored["attributes"]) == {"resource-id", "resource-type", "destination-id", "destination-type"}
+    assert "vault" not in str(stored) and "Payroll" not in str(stored)
+
+
+def test_document_fingerprint_ignores_signed_image_links_in_either_section_copy() -> None:
+    def source(signature):
+        section = {"id": "s", "attributes": {"content": "<p>Body</p>", "document-images": [{"attributes": {"slim-src": f"https://signed.test/i?Signature={signature}"}}]}}
+        return {"id": "1", "attributes": {"name": "Guide", "sections": [section]}, "_sections": [section]}
+
+    assert hydrated_document_content_fingerprint(source("a")) == hydrated_document_content_fingerprint(source("b"))
+    changed = source("a")
+    changed["_sections"] = [{"id": "s", "attributes": {"content": "<p>New</p>"}}]
+    assert hydrated_document_content_fingerprint(changed) != hydrated_document_content_fingerprint(source("a"))
+
+
+def test_domains_and_certificates_project_queryable_expiry_dates() -> None:
+    domain = migration._domain_row(_spec("domains"), {"id": "7", "attributes": {
+        "name": "example.test", "registrar-name": "Registrar", "expires-on": "2027-09-14",
+        "restricted": True, "resource-url": "https://app.itglue.test/domains/7",
+    }}, "org-a", "domain-1")
+    assert domain["expires_on"] == "2027-09-14"
+    assert domain["registrar_name"] == "Registrar"
+    assert domain["restricted"] is True
+
+    pem = "-----BEGIN CERTIFICATE-----\nABC\n-----END CERTIFICATE-----"
+    cert = migration._domain_row(_spec("ssl_certificates"), {"id": "9", "attributes": {
+        "name": "vpn.example.test", "host": "vpn.example.test:443", "issued-by": "R10",
+        "valid-until": "2026-12-31T00:00:00.000Z", "certificate": pem, "restricted": False,
+    }}, "org-a", "cert-1")
+    assert cert["valid_until"] == "2026-12-31T00:00:00.000Z"
+    assert cert["certificate"] == pem and cert["issued_by"] == "R10" and cert["restricted"] is False
+    # The PEM lives in its own column, not duplicated in the stored source copy.
+    assert "certificate" not in cert["raw"]["attributes"]
+
+
+def test_configuration_dates_become_columns() -> None:
+    row = migration._domain_row(_spec("configurations"), {"id": "3", "attributes": {
+        "name": "Firewall", "restricted": True, "warranty-expires-at": "2027-01-04", "purchased-at": "2024-01-04", "installed-at": "",
+    }}, "org-a", "cfg-1")
+    assert row["restricted"] is True
+    assert "asset_kind" not in row
+    assert row["traits"]["warranty_expires_at"] == "2027-01-04"
+    assert row["traits"]["purchased_at"] == "2024-01-04"
+    assert row["traits"]["installed_at"] is None
+
+
+def test_flexible_asset_secret_refs_link_password_fields_to_embedded_password_ids() -> None:
+    """IT Glue stores a password trait as the embedded password's ID; only those IDs are kept."""
+    traits = {"pre-shared-key": 2002168, "admin": "8297993", "notes": "hello", "flag": True, "rich": {"a": 1}}
+    refs = flexible_asset_secret_refs(traits, ["pre-shared-key", "admin", "flag", "rich", "missing"])
+    assert refs == {"pre-shared-key": "2002168", "admin": "8297993"}
+    assert flexible_asset_secret_refs(None, ["a"]) == {}

@@ -6,8 +6,9 @@ export const documentMutationRefs = {
   bulkArchive: "functions/document_mutations.py::docs_bulk_archive_documents",
 } as const;
 
-export function canPublishNativeDraft(isAdmin: boolean, sourceSystem: unknown, status: unknown) {
-  return isAdmin && String(sourceSystem).toLowerCase() === "bifrost" && String(status).toLowerCase() === "draft";
+/** Anyone who may edit a native draft may publish it (Editors; Administrators for restricted drafts). */
+export function canPublishNativeDraft(canEdit: boolean, sourceSystem: unknown, status: unknown) {
+  return canEdit && String(sourceSystem).toLowerCase() === "bifrost" && String(status).toLowerCase() === "draft";
 }
 
 /** Keep imported-source metadata immutable during local edits. */
@@ -15,7 +16,6 @@ export function documentUpdatePayload({ title, content, folderId }: DocumentEdit
   return {
     name: title.trim(),
     content,
-    rendered_content: content,
     folder_id: folderId.trim() || null,
   };
 }

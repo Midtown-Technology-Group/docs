@@ -1,0 +1,48 @@
+.job-drawer {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  gap: 22px;
+}
+
+.job-drawer__details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 18px 16px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-drawer__details [data-field="organizations"] { grid-column: span 3; }
+.job-drawer__details [data-field="organizations"] dd {
+  font: 650 22px/1.25 var(--bf-font-display);
+  letter-spacing: -.02em;
+}
+.job-drawer__details [data-field="status"]:has(small) { grid-column: 1 / -1; }
+.job-drawer__details > div { min-width: 0; }
+.job-drawer__details dt {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--bf-muted);
+}
+.job-drawer__details dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.job-drawer__preview {
+  display: block;
+  width: 100%;
+  flex: 1 0 340px;
+  border: 1px solid var(--bf-line);
+  border-radius: 12px;
+  background: white;
+}
+
+@media (max-width: 560px) {
+  .job-drawer__details { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .job-drawer__details [data-field="organizations"] { grid-column: 1 / -1; }
+  .job-drawer__details [data-field="organizations"] dd { font-size: 20px; }
+  .job-drawer__details [data-field="requested"] { grid-column: 1 / -1; }
+}

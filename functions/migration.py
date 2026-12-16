@@ -14,10 +14,14 @@ from urllib.parse import urljoin, urlparse
 
 from bifrost import UserError, context, files, integrations, organizations, tables, tool, workflow, workflows
 
+from modules import assets, docs_access, record_journal
+from modules.document_metadata import METADATA_FIELDS
+from modules.docs_secrets import encrypt_with, initialize_keyring, load_keyring
 from modules.itglue_api import ITGlueClient, ITGlueError, attributes, resource_id, scrub_secrets
 from modules.managed_files import complete_signed_upload
 from modules.migration_core import (
     DEFAULT_RESOURCE_TYPES,
+    shared_asset_type_id,
     RESOURCE_SPECS,
     ResourceSpec,
     attr,
@@ -26,9 +30,13 @@ from modules.migration_core import (
     flexible_asset_cursor_key,
     hydrated_document_content_fingerprint,
     migration_item_id,
+    presentation_fingerprint,
     migration_cursor_key,
+    flexible_asset_secret_refs,
     project_flexible_asset_traits,
     redact_named_fields,
+    relationship_source_projection,
+    stored_source_projection,
     reconciliation_finding_id,
     safe_file_name,
     source_is_unchanged,
@@ -57,7 +65,6 @@ SECRET_COLUMNS = (
     "secret_nonce",
     "secret_ciphertext",
 )
-
 
 def _require_no_active_recovery(run: dict[str, Any]) -> None:
     if (run.get("recovery") or {}).get("status") in {"queued", "waiting", "running", "cancelling"}:
@@ -92,11 +99,7 @@ def _value(row: Any, *names: str, default: Any = None) -> Any:
 
 def _require_migration_operator() -> None:
     """Keep global IT Glue mapping and run state out of customer-org tools."""
-    organization = getattr(context, "organization", None)
-    if not (
-        getattr(context, "is_platform_admin", False)
-        or getattr(organization, "is_provider", False)
-    ):
+    if not docs_access.caller_is_provider(context):
         raise UserError("Migration tools are restricted to provider or platform administrators")
 
 
@@ -314,6 +317,7 @@ async def _write_audit(
             "entity_id": entity_id,
             "summary": summary,
             "actor": str(getattr(context, "user_id", None) or "workflow"),
+            "actor_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
             "occurred_at": _now(),
             "metadata": metadata or {},
         },
@@ -707,6 +711,7 @@ async def docs_migration_start(
 ) -> dict[str, Any]:
     """Create durable run state and dispatch the long-running migration worker."""
     _require_migration_operator()
+    await assets.require_ready()
     if mode not in {"proof", "bulk", "delta", "reconcile"}:
         raise UserError("mode must be proof, bulk, delta, or reconcile")
     selected = list(dict.fromkeys(resource_types or DEFAULT_RESOURCE_TYPES))
@@ -761,6 +766,7 @@ async def docs_migration_resume(
     force: bool = False,
 ) -> dict[str, Any]:
     _require_migration_operator()
+    await assets.require_ready()
     _, run = await _get_run(run_id)
     _require_no_active_recovery(run)
     if run.get("status") == "completed":
@@ -787,6 +793,7 @@ async def docs_migration_resume(
 )
 async def docs_migration_retry_failures(run_id: str) -> dict[str, Any]:
     _require_migration_operator()
+    await assets.require_ready()
     _, run = await _get_run(run_id)
     _require_no_active_recovery(run)
     if run.get("status") in ACTIVE_STATUSES:
@@ -1018,7 +1025,7 @@ async def _resolve_organization_mappings(
         await tables.upsert(
             FILE_ORG_GRANTS_TABLE,
             stable_id(target_id, "file-org-grant", target_id),
-            {"organization_id": target_id, "path_prefix": target_id},
+            {"organization_id": target_id, "path_prefix": target_id, "write_prefix": f"{target_id}/bifrost"},
         )
         resolved.append((source_id, target_id))
     if target_filter - seen_targets:
@@ -1130,6 +1137,10 @@ async def _hydrate_resource(
     params: dict[str, Any] = {}
     if spec.include:
         params["include"] = spec.include
+    if spec.name == "passwords":
+        # Values are encrypted before storage (modules/docs_secrets.py); they never
+        # reach raw, fingerprints, logs, the index or the agent.
+        params["show_password"] = "true"
     detail_org_id = str(attr(attributes(source), "organization_id", default="") or source_org_id or "")
     try:
         detail_path = source_detail_path(spec, source_id, detail_org_id)
@@ -1540,51 +1551,87 @@ def normalize_document_image_references(
     return _IMAGE_ATTRIBUTE.sub(replace, content)
 
 
+def _section_image_tags(
+    section_attrs: Mapping[str, Any], by_id: Mapping[str, str], body: str
+) -> list[str]:
+    """Managed <img> tags for a section's gallery images not already inline in its body."""
+    tags: list[str] = []
+    seen_ids: set[str] = set()
+    section_images = attr(section_attrs, "document_images", default=[])
+    for image in section_images if isinstance(section_images, list) else []:
+        if not isinstance(image, Mapping):
+            continue
+        try:
+            image_id = resource_id(image)
+        except ITGlueError:
+            continue
+        reference = by_id.get(image_id)
+        if reference is None or image_id in seen_ids or reference in body:
+            continue
+        seen_ids.add(image_id)
+        alt = str(attr(attributes(image), "alt_text", "attachment_file_name", "name", default="Document image") or "Document image")
+        tags.append(f'<img src="{reference}" alt="{html_escape(alt, quote=True)}">')
+    return tags
+
+
+def _section_sort_key(indexed: tuple[int, Mapping[str, Any]]) -> tuple[int, int]:
+    index, section = indexed
+    sort = attr(attributes(section), "sort", default=None)
+    return (sort if isinstance(sort, int) else index, index)
+
+
 def _document_presentation(
     source: Mapping[str, Any], target_org_id: str, images: list[dict[str, Any]] | None
 ) -> tuple[str | None, str | None]:
-    content, rendered = _document_source_presentation(source)
+    """Render IT Glue's typed sections (text, heading, numbered step, gallery) as one HTML body.
+
+    IT Glue keeps headings as plain text with a level, steps as a numbered
+    procedure with their own screenshots, and galleries as image-only sections.
+    Steps are numbered continuously through the document, as IT Glue shows them.
+    """
+    sections = [item for item in source.get("_sections") or [] if isinstance(item, Mapping)]
+    if not sections:
+        content, rendered = _document_source_presentation(source)
+        return (
+            normalize_document_image_references(content, images, target_org_id),
+            normalize_document_image_references(rendered, images, target_org_id),
+        )
     by_id, _by_url = _managed_document_image_refs(images, target_org_id)
-    content_sections: list[str] = []
-    rendered_sections: list[str] = []
-    added_image_section = False
-    for section in source.get("_sections") or []:
-        if not isinstance(section, Mapping):
-            continue
+    parts: list[str] = []
+    steps: list[str] = []
+    step_number = 0
+
+    def flush_steps() -> None:
+        if steps:
+            first = step_number - len(steps) + 1
+            start = f' start="{first}"' if first > 1 else ""
+            parts.append(f'<ol class="docs-steps"{start}>' + "".join(steps) + "</ol>")
+            steps.clear()
+
+    for _index, section in sorted(enumerate(sections), key=_section_sort_key):
         section_attrs = attributes(section)
-        section_content = str(attr(section_attrs, "content", default="") or "")
-        section_rendered = str(attr(section_attrs, "rendered_content", default="") or "")
-        # Image-only sections expose structured children instead of HTML. Keep
-        # their original position, using only images from current hydration.
-        if not section_content.strip() and not section_rendered.strip():
-            image_tags: list[str] = []
-            seen_ids: set[str] = set()
-            section_images = attr(section_attrs, "document_images", default=[])
-            for image in section_images if isinstance(section_images, list) else []:
-                if not isinstance(image, Mapping):
-                    continue
-                try:
-                    image_id = resource_id(image)
-                except ITGlueError:
-                    continue
-                reference = by_id.get(image_id)
-                if reference is None or image_id in seen_ids:
-                    continue
-                seen_ids.add(image_id)
-                alt = str(attr(attributes(image), "alt_text", "attachment_file_name", "name", default="Document image") or "Document image")
-                image_tags.append(f'<img src="{reference}" alt="{html_escape(alt, quote=True)}">')
-            if image_tags:
-                section_content = section_rendered = "\n".join(image_tags)
-                added_image_section = True
-        content_sections.append(section_content)
-        rendered_sections.append(section_rendered)
-    if added_image_section:
-        content = "\n".join(content_sections)
-        rendered = "\n".join(rendered_sections)
-    return (
-        normalize_document_image_references(content, images, target_org_id),
-        normalize_document_image_references(rendered, images, target_org_id),
-    )
+        kind = str(attr(section_attrs, "resource_type", default="") or "")
+        body = str(attr(section_attrs, "content", default="") or "")
+        if not body.strip():
+            body = str(attr(section_attrs, "rendered_content", default="") or "")
+        body = normalize_document_image_references(body, images, target_org_id) or ""
+        image_tags = _section_image_tags(section_attrs, by_id, body)
+        if kind == "Document::Step":
+            step_number += 1
+            steps.append("<li>" + "\n".join([body, *image_tags]).strip() + "</li>")
+            continue
+        flush_steps()
+        if kind == "Document::Heading":
+            level = attr(section_attrs, "level", default=2)
+            level = min(max(level if isinstance(level, int) else 2, 1), 6)
+            # Heading text is plain text, sometimes already entity-encoded.
+            text = html_escape(html_unescape(body).strip(), quote=False)
+            parts.append(f"<h{level}>{text}</h{level}>")
+            continue
+        parts.append("\n".join(part for part in [body, *image_tags] if part.strip()))
+    flush_steps()
+    content = "\n".join(part for part in parts if part.strip())
+    return content, content
 
 
 async def _backfill_document_image_references(
@@ -1595,26 +1642,42 @@ async def _backfill_document_image_references(
     images: list[dict[str, Any]],
 ) -> None:
     """Repair legacy source image links only if a local user has not edited the presentation."""
-    raw_source = destination_data.get("raw")
-    if not isinstance(raw_source, Mapping):
+    written = destination_data.get("presentation_fingerprint")
+    if not written or presentation_fingerprint(destination_data.get("content")) != written:
         return
-    raw_content, raw_rendered = _document_source_presentation(raw_source)
-    stored_presentation = (destination_data.get("content"), destination_data.get("rendered_content"))
-    managed_baseline = (
-        normalize_document_image_references(raw_content, images, target_org_id),
-        normalize_document_image_references(raw_rendered, images, target_org_id),
-    )
-    if stored_presentation not in ((raw_content, raw_rendered), managed_baseline):
-        return
-    content, rendered = _document_presentation(hydrated, target_org_id, images)
-    updates = {
-        key: value for key, value in {
-            "content": content,
-            "rendered_content": rendered,
-        }.items() if destination_data.get(key) != value
+    content, _ = _document_presentation(hydrated, target_org_id, images)
+    if content != destination_data.get("content"):
+        await tables.update(
+            "docs-documents",
+            destination_id,
+            {"content": content, "presentation_fingerprint": presentation_fingerprint(content)},
+        )
+
+
+_KEYRING: Any = None
+
+
+async def password_secret_columns(target_org_id: str, destination_id: str, hydrated: Mapping[str, Any]) -> dict[str, Any]:
+    """Encrypt an IT Glue password's value, notes and one-time-password seed for storage."""
+    global _KEYRING
+    if _KEYRING is None:
+        await initialize_keyring()
+        _KEYRING = await load_keyring()
+    attrs = attributes(hydrated)
+    payload = {
+        "password": attr(attrs, "password"),
+        "notes": attr(attrs, "notes"),
+        "otp_secret": attr(attrs, "otp_secret", "otp_seed", "totp_secret"),
     }
-    if updates:
-        await tables.update("docs-documents", destination_id, updates)
+    sealed = encrypt_with(_KEYRING, target_org_id, "docs-passwords", destination_id, payload)
+    return {
+        **sealed,
+        "has_password": bool(payload["password"]),
+        "has_totp": bool(payload["otp_secret"]),
+        # IT Glue's API never returns OTP seeds; flag logins that need re-enrollment.
+        "itglue_otp_enabled": bool(attr(attrs, "otp_enabled", default=False)),
+        "has_notes": bool(payload["notes"]),
+    }
 
 
 def _domain_row(
@@ -1632,7 +1695,7 @@ def _domain_row(
         "source_system": "itglue",
         "source_id": resource_id(source),
         "source_updated_at": attr(attrs, "updated_at"),
-        "raw": scrub_secrets(source),
+        "raw": stored_source_projection(source, scrub_secrets),
     }
     if spec.name in {"document_folders", "password_folders"}:
         base.update(
@@ -1670,19 +1733,25 @@ def _domain_row(
             asset_tag=attr(attrs, "asset_tag"), ip_address=attr(attrs, "primary_ip", "ip_address"),
             primary_ip=attr(attrs, "primary_ip", "ip_address"), mac_address=attr(attrs, "mac_address"),
             notes=attr(attrs, "notes"),
+            restricted=_source_restricted(attrs),
             serial_number=attr(attrs, "serial_number"), manufacturer_name=attr(attrs, "manufacturer_name"),
             model_name=attr(attrs, "model_name"), configuration_type_name=attr(attrs, "configuration_type_name"),
             configuration_status_name=attr(attrs, "configuration_status_name"), interfaces=scrub_secrets(interfaces),
+            warranty_expires_at=attr(attrs, "warranty_expires_at") or None,
+            purchased_at=attr(attrs, "purchased_at") or None,
+            installed_at=attr(attrs, "installed_at") or None,
             archived=bool(attr(attrs, "archived", default=False)),
         )
     elif spec.name == "documents":
-        content, rendered_content = _document_presentation(source, target_org_id, images)
+        content, _ = _document_presentation(source, target_org_id, images)
         base.update(
             name=attr(attrs, "name"), source_url=attr(attrs, "resource_url"),
             folder_id=_destination_folder_id(
                 target_org_id, "document_folders", attr(attrs, "document_folder_id", "folder_id")
             ),
-            content=content, rendered_content=rendered_content,
+            content=content,
+            source_content_fingerprint=hydrated_document_content_fingerprint(source),
+            presentation_fingerprint=presentation_fingerprint(content),
             archived=bool(attr(attrs, "archived", default=False)),
             restricted=_source_restricted(attrs),
             restriction_inferred=False,
@@ -1690,6 +1759,7 @@ def _domain_row(
         )
     elif spec.name == "flexible_asset_types":
         base.update(
+            organization_id=None,
             name=attr(attrs, "name"), icon=attr(attrs, "icon"),
             fields=scrub_secrets(source.get("_fields") or []),
         )
@@ -1703,19 +1773,36 @@ def _domain_row(
             resource_id(source),
         )
         protected_source = redact_named_fields(source, secret_fields)
-        base["raw"] = scrub_secrets(protected_source)
+        base["raw"] = stored_source_projection(protected_source, scrub_secrets)
         base.update(
             is_enabled=not bool(attr(attrs, "archived", default=False)),
-            flexible_asset_type_id=(
-                stable_id(target_org_id, "flexible_asset_types", source_type_id)
-                if source_type_id else ""
-            ),
+            flexible_asset_type_id=shared_asset_type_id(source_type_id) if source_type_id else "",
             name=attr(attrs, "name"),
             traits=scrub_secrets(safe_traits),
             secret_fields=secret_fields,
+            secret_refs=flexible_asset_secret_refs(traits, secret_fields),
             archived=bool(attr(attrs, "archived", default=False)),
             restricted=bool(attr(attrs, "restricted", default=False)),
             **{name: None for name in SECRET_COLUMNS},
+        )
+    elif spec.name == "domains":
+        base.update(
+            name=attr(attrs, "name"), source_url=attr(attrs, "resource_url"),
+            registrar_name=attr(attrs, "registrar_name"), expires_on=attr(attrs, "expires_on") or None,
+            notes=attr(attrs, "notes"), restricted=_source_restricted(attrs),
+            archived=bool(attr(attrs, "archived", default=False)),
+        )
+    elif spec.name == "ssl_certificates":
+        base.update(
+            name=attr(attrs, "name"), source_url=attr(attrs, "resource_url"),
+            host=attr(attrs, "host"), issued_by=attr(attrs, "issued_by"),
+            issuer_organization=attr(attrs, "issuer_organization"),
+            signature_algorithm=attr(attrs, "signature_algorithm"),
+            valid_until=attr(attrs, "valid_until") or None,
+            # Public certificate only; IT Glue never holds the private key.
+            certificate=attr(attrs, "certificate"),
+            notes=attr(attrs, "notes"), restricted=_source_restricted(attrs),
+            archived=bool(attr(attrs, "archived", default=False)),
         )
     elif spec.name == "passwords":
         base["raw"] = None
@@ -1737,7 +1824,7 @@ def _domain_row(
         )
     else:
         base["destination_id"] = destination_id
-    return base
+    return assets.asset_fields(spec.name.replace("_", "-"), base)
 
 
 def _attachment_storage_path(
@@ -1841,6 +1928,7 @@ async def _transfer_file(
     *,
     file_kind: str,
     restricted: bool = False,
+    flexible_asset_type_id: str | None = None,
 ) -> None:
     item_id = resource_id(item)
     if item.get("_source_missing") is True:
@@ -1864,9 +1952,9 @@ async def _transfer_file(
     ) if restricted else (
         "docs-content" if file_kind == "document_image" else "docs-attachments"
     )
-    path = _attachment_storage_path(
-        target_org_id, parent_type, parent_destination_id, destination_id, file_name, item
-    )
+    storage_parent_type = (assets.file_segment(str(flexible_asset_type_id or ""))
+                           if parent_type == "flexible_assets" else parent_type)
+    path = _attachment_storage_path(target_org_id, storage_parent_type, parent_destination_id, destination_id, file_name, item)
     prior = await tables.get(ATTACHMENTS_TABLE, destination_id)
     prior_data = _data(prior)
     source_updated_at = attr(attrs, "updated_at")
@@ -1936,6 +2024,7 @@ async def _transfer_file(
             "source_id": item_id,
             "parent_type": parent_type,
             "parent_id": parent_destination_id,
+            **({"flexible_asset_type_id": flexible_asset_type_id} if parent_type == "flexible_assets" else {}),
             "file_kind": file_kind,
             "restricted": restricted,
             "file_name": file_name,
@@ -1951,7 +2040,7 @@ async def _transfer_file(
             "sha256": sha256,
             "quarantined": False,
             "integrity_error": None,
-            "raw": scrub_secrets(item),
+            "raw": stored_source_projection(item, scrub_secrets),
         },
     )
 
@@ -2032,7 +2121,9 @@ async def _verified_related_target_destination(
     if len(mapped_source_org_ids) != 1 or mapped_source_org_ids[0] != source_org_id:
         return None
     destination = await tables.get(target_spec.table, destination_id)
-    if not _is_source_owned_destination(_data(destination), target_org_id, target_source_id):
+    if not _is_source_owned_destination(
+        _data(destination), target_org_id, target_source_id, spec=target_spec
+    ):
         return None
     return destination_id
 
@@ -2109,9 +2200,9 @@ async def _store_related_items(
                 "organization_id": target_org_id,
                 "source_system": "itglue",
                 "source_id": item_id,
-                "source_type": source_type,
+                "source_type": "flexible_assets" if source_type == "configurations" else source_type,
                 "source_destination_id": source_destination_id,
-                "target_type": stored_target_type,
+                "target_type": "flexible_assets" if stored_target_type == "configurations" else stored_target_type,
                 "target_source_id": target_source_id,
                 "target_destination_id": await _resolve_related_target_destination(
                     target_org_id,
@@ -2121,7 +2212,7 @@ async def _store_related_items(
                     integration_mapping_cache,
                 ),
                 "relationship_type": attr(attrs, "relationship_type", default="related"),
-                "raw": scrub_secrets(item),
+                "raw": relationship_source_projection(item, scrub_secrets),
             },
         )
 
@@ -2197,34 +2288,35 @@ async def _sync_resource_children(
     # redaction contract, so never transfer them or remove historical copies
     # as a side effect of this metadata-only reconciliation.
     attachments = [] if spec.name == "passwords" else _included_of_type(included, "attachments")
+    parent_type = "flexible_assets" if spec.name in {"configurations", "flexible_assets"} else spec.name
+    type_id = None
+    if parent_type == "flexible_assets":
+        parent = await tables.get(assets.ASSETS_TABLE, destination_id)
+        type_id = str(_data(parent).get("flexible_asset_type_id") or "")
     failures: list[tuple[str, ITGlueError]] = []
     for attachment in attachments:
         try:
-            await _transfer_file(
-                client, target_org_id, spec.name, destination_id, attachment,
-                file_kind="attachment", restricted=restricted,
-            )
+            await _transfer_file(client, target_org_id, parent_type, destination_id, attachment,
+                                 file_kind="attachment", restricted=restricted, flexible_asset_type_id=type_id)
         except ITGlueError as exc:
             failures.append((resource_id(attachment), exc))
     for image in images:
         try:
-            await _transfer_file(
-                client, target_org_id, spec.name, destination_id, image,
-                file_kind="document_image", restricted=restricted,
-            )
+            await _transfer_file(client, target_org_id, parent_type, destination_id, image,
+                                 file_kind="document_image", restricted=restricted, flexible_asset_type_id=type_id)
         except ITGlueError as exc:
             failures.append((resource_id(image), exc))
     related_items = _included_of_type(included, "related_items")
     await _store_related_items(
         target_org_id,
-        spec.name,
+        parent_type,
         destination_id,
         related_items,
         source_org_id,
     )
     if spec.name != "passwords":
         await _prune_owned_children(
-            target_org_id, spec.name, destination_id, ATTACHMENTS_TABLE,
+            target_org_id, parent_type, destination_id, ATTACHMENTS_TABLE,
             {resource_id(item) for item in [*attachments, *images]},
         )
     await _prune_owned_children(
@@ -2284,7 +2376,11 @@ async def _process_resource(
     mode: str,
 ) -> str:
     source_id = resource_id(source)
-    destination_id = stable_id(target_org_id, spec.name, source_id)
+    destination_id = (
+        shared_asset_type_id(source_id)
+        if spec.name == "flexible_asset_types"
+        else stable_id(target_org_id, spec.name, source_id)
+    )
     item_id = migration_item_id(run_id, target_org_id, spec.name, source_id)
     existing = await tables.get(ITEMS_TABLE, item_id)
     if _data(existing).get("status") in {"succeeded", "skipped"}:
@@ -2309,7 +2405,11 @@ async def _process_resource(
     source_fingerprint = canonical_source_fingerprint(fingerprint_source)
     destination_data = _data(destination)
     if destination is not None and not _is_source_owned_destination(
-        destination_data, target_org_id, source_id
+        destination_data,
+        target_org_id,
+        source_id,
+        shared=spec.name == "flexible_asset_types",
+        spec=spec,
     ):
         await _record_skipped_item(
             run_id,
@@ -2398,19 +2498,15 @@ async def _process_resource(
         # The document list watermark does not cover IT Glue attachments,
         # images, or sections. Hydrate documents even when the parent is
         # unchanged, then compare only document-owned source presentation with
-        # the last redacted source projection stored in ``raw``. File-only
+        # the source fingerprint stored with the row. File-only
         # changes reconcile their children without clobbering local edits.
         hydrated, included, images = await _hydrate_resource(
             client, spec, source, source_org_id=source_org_id
         )
         hydrated = dict(hydrated)
         hydrated["_included"] = included
-        prior_source = destination_data.get("raw")
-        if (
-            isinstance(prior_source, Mapping)
-            and hydrated_document_content_fingerprint(hydrated)
-            == hydrated_document_content_fingerprint(prior_source)
-        ):
+        prior_fingerprint = destination_data.get("source_content_fingerprint")
+        if prior_fingerprint and hydrated_document_content_fingerprint(hydrated) == prior_fingerprint:
             child_only_sync = True
             prehydrated = (hydrated, included, images)
         else:
@@ -2442,6 +2538,12 @@ async def _process_resource(
         },
     )
     try:
+        if spec.name == "configurations":
+            configuration_type = await tables.get("docs-flexible-asset-types", assets.CONFIGURATION_TYPE_ID)
+            if configuration_type is None:
+                raise UserError(
+                    "The seeded configuration asset type was deleted. Restore or recreate it before importing configurations."
+                )
         if child_only_sync:
             assert prehydrated is not None
             hydrated, included, images = prehydrated
@@ -2499,7 +2601,17 @@ async def _process_resource(
             domain_row["restriction_inferred"] = True
             domain_row["restriction_reason"] = "restricted_folder_ancestor"
         restricted = bool(domain_row.get("restricted"))
-        await tables.upsert(spec.table, destination_id, domain_row)
+        if spec.name == "passwords":
+            domain_row.update(await password_secret_columns(target_org_id, destination_id, hydrated))
+        if spec.name == "documents":
+            # Review details belong to Docs even when IT Glue refreshes the body.
+            domain_row.update({key: destination_data[key] for key in METADATA_FIELDS if key in destination_data})
+        if spec.name == "document_folders" and "icon" in destination_data:
+            domain_row["icon"] = destination_data["icon"]
+        if spec.table == assets.ASSETS_TABLE and destination is not None:
+            await _refresh_imported_asset(spec, target_org_id, source_id, destination_id, domain_row)
+        else:
+            await tables.upsert(spec.table, destination_id, domain_row)
 
         await _sync_resource_children(
             client,
@@ -2584,21 +2696,41 @@ async def _flexible_asset_fields(
     source_type_id = str(attr(attributes(source), "flexible_asset_type_id", default="") or "")
     if not source_type_id:
         return []
-    type_row = await tables.get(
-        "docs-flexible-asset-types",
-        stable_id(target_org_id, "flexible_asset_types", source_type_id),
-    )
+    type_row = await tables.get("docs-flexible-asset-types", shared_asset_type_id(source_type_id))
     fields = _data(type_row).get("fields")
     return fields if isinstance(fields, list) else []
 
 
+async def _refresh_imported_asset(spec: ResourceSpec, org: str, source_id: str, rid: str, data: dict) -> None:
+    """Preserve the latest Docs-managed fields across an IT Glue full-row replacement."""
+    kind = spec.name.replace("_", "-")
+    async with record_journal.exclusive(org, kind, rid):
+        row = await tables.get(spec.table, rid)
+        if not row or not _is_source_owned_destination(row.data, org, source_id, spec=spec):
+            raise UserError("Asset changed during import. Retry this record.")
+        if await record_journal.pending(org, kind, rid):
+            raise UserError("Finish the outstanding Docs write before refreshing this asset.")
+        keep = ["docs_write_id"]
+        if row.data.get("flexible_asset_type_id") == data.get("flexible_asset_type_id"):
+            keep.extend(("integration_cards", "integration_card", "integration_card_search"))
+        data.update({key: row.data[key] for key in keep if key in row.data})
+        await tables.upsert(spec.table, rid, data)
+
+
 def _is_source_owned_destination(
-    data: Mapping[str, Any], target_org_id: str, source_id: str
+    data: Mapping[str, Any],
+    target_org_id: str,
+    source_id: str,
+    *,
+    shared: bool = False,
+    spec: ResourceSpec | None = None,
 ) -> bool:
+    # Shared asset types belong to no organization: every organization's run owns them.
     return (
         data.get("source_system") == "itglue"
-        and str(data.get("organization_id") or "") == target_org_id
+        and (shared or str(data.get("organization_id") or "") == target_org_id)
         and str(data.get("source_id") or "") == source_id
+        and (spec is None or assets.matches_kind(spec.name.replace("_", "-"), data))
     )
 
 
@@ -2796,7 +2928,7 @@ async def _flexible_asset_type_source_ids(target_org_id: str) -> list[str]:
     while True:
         page = await tables.query(
             "docs-flexible-asset-types",
-            where={"organization_id": target_org_id, "source_system": "itglue"},
+            where={"source_system": "itglue"},
             limit=1000,
             offset=offset,
         )
@@ -2816,10 +2948,8 @@ async def _delete_owned_resource(
 ) -> None:
     row = await tables.get(spec.table, destination_id)
     data = _data(row)
-    if row is not None and (
-        data.get("source_system") != "itglue"
-        or str(data.get("organization_id")) != target_org_id
-        or str(data.get("source_id")) != source_id
+    if row is not None and not _is_source_owned_destination(
+        data, target_org_id, source_id, spec=spec
     ):
         raise UserError("Refusing to delete a destination record not owned by this IT Glue source")
     while True:
@@ -2935,6 +3065,7 @@ async def _item_counts(run_id: str) -> dict[str, int]:
 async def docs_migration_run(run_id: str) -> dict[str, Any]:
     """Execute or resume a migration. Correctness comes from persisted checkpoints."""
     _require_migration_operator()
+    await assets.require_ready()
     _, run = await _get_run(run_id)
     if run.get("status") == "completed":
         return {"run_id": run_id, "status": "completed", "already_complete": True}

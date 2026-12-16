@@ -1,5 +1,5 @@
 import "./components.css";
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 import { useId } from "react";
 
 type FieldChrome = {
@@ -23,26 +23,6 @@ export function BfTextField({ label, hint, error, leadingIcon, className = "", i
         {leadingIcon && <span className="bds-field__icon" aria-hidden="true">{leadingIcon}</span>}
         <input id={id} aria-invalid={Boolean(error)} aria-describedby={hint || error ? messageId : undefined} {...props} />
       </span>
-      {(error || hint) && <small id={messageId}>{error ?? hint}</small>}
-    </div>
-  );
-}
-
-type SelectFieldProps = FieldChrome & SelectHTMLAttributes<HTMLSelectElement> & {
-  options: Array<{ label: string; value: string }>;
-};
-
-export function BfSelect({ label, hint, error, options, className = "", id: providedId, ...props }: SelectFieldProps) {
-  const generatedId = useId();
-  const id = providedId ?? generatedId;
-  const messageId = `${id}-message`;
-
-  return (
-    <div className={`bds-field ${error ? "bds-field--error" : ""} ${className}`.trim()}>
-      <label className="bds-field__label" htmlFor={id}>{label}</label>
-      <select id={id} aria-invalid={Boolean(error)} aria-describedby={hint || error ? messageId : undefined} {...props}>
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
       {(error || hint) && <small id={messageId}>{error ?? hint}</small>}
     </div>
   );

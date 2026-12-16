@@ -19,7 +19,7 @@ def test_project_document_builds_a_citable_safe_knowledge_entry() -> None:
             "source_id": "source-123",
             "source_updated_at": "2026-09-22T10:00:00Z",
             "name": "VPN setup",
-            "rendered_content": "Use the managed VPN client to connect.",
+            "content": "Use the managed VPN client to connect.",
             "archived": False,
             "restricted": False,
         },
@@ -52,10 +52,12 @@ def test_project_document_fails_closed_for_non_public_or_sensitive_data() -> Non
         "source_id": "source-123",
         "name": "Safe",
         "content": "Safe content",
+        "restricted": False,
     }
 
     for changes, reason in (
         ({"restricted": True}, "restricted"),
+        ({"restricted": None}, "restricted"),
         ({"archived": True}, "archived"),
         ({"raw": {"nested": {"password_value": "must-not-index"}}}, "sensitive_data"),
         ({"content": "Authorization: Bearer abcdefghijklmnop"}, "sensitive_content"),
@@ -80,6 +82,7 @@ def test_project_document_indexes_only_published_native_documents() -> None:
         "name": "VPN recovery",
         "content": "Use the managed VPN client.",
         "status": "published",
+        "restricted": False,
         "source_refs": [
             {"ticket_id": "HD-123", "ticket_url": "https://halo.example/tickets/123"}
         ],
@@ -109,6 +112,7 @@ def test_project_document_excludes_any_explicit_draft_status() -> None:
             "name": "Unpublished import",
             "content": "This must remain out of knowledge.",
             "status": "draft",
+            "restricted": False,
         },
         organization_id="org-a",
         document_id="document-1",
@@ -116,3 +120,12 @@ def test_project_document_excludes_any_explicit_draft_status() -> None:
 
     assert decision.entry is None
     assert decision.reason == "not_published"
+
+
+def test_project_document_treats_a_missing_restricted_flag_as_restricted() -> None:
+    decision = project_document(
+        {"organization_id": "org-a", "source_system": "itglue", "source_id": "s-1", "name": "No flag", "content": "Text"},
+        organization_id="org-a",
+        document_id="document-1",
+    )
+    assert decision.entry is None and decision.reason == "restricted"

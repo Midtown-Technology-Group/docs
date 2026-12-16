@@ -159,7 +159,7 @@ def _native_ticket_citation(source_refs: Any) -> str:
 
 def document_source_html(data: Mapping[str, Any]) -> str:
     """Return the stored body that indexing converts to text."""
-    return str(data.get("rendered_content") or data.get("content") or "")
+    return str(data.get("content") or "").strip()
 
 
 def project_document(
@@ -183,7 +183,8 @@ def project_document(
     row_org = str(data.get("organization_id") or "").strip()
     if not target_org or row_org != target_org:
         return IndexDecision(None, "organization_mismatch")
-    if _is_truthy(data.get("restricted")):
+    # Matches the table policies: only an explicit ``restricted: false`` is open.
+    if data.get("restricted") is not False:
         return IndexDecision(None, "restricted")
     if _is_truthy(data.get("archived")):
         return IndexDecision(None, "archived")
@@ -202,7 +203,9 @@ def project_document(
     if _contains_sensitive_data(data):
         return IndexDecision(None, "sensitive_data")
 
-    source_html = document_source_html(data).strip()
+    source_html = document_source_html(data)
+    # Keep live target identifiers out of the shared knowledge index.
+    source_html = re.sub(r"""\sdata-docs-record\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", source_html, flags=re.I)
     content = html_to_text(source_html, image_descriptions) if source_html else ""
     if not content:
         return IndexDecision(None, "missing_content")

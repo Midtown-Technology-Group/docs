@@ -1,9 +1,40 @@
-# Drains docs-index-pending: documents whose inline index sync left screenshots
-# undescribed because of the small inline image budget or a transient failure.
-# Each run describes at most PICKUP_IMAGE_BUDGET images (functions/indexing.py)
-# and stops starting new images after 20 minutes. A run with an empty queue makes
-# one bounded table query per active organization and no AI calls.
 events:
+  4f18d6da-5780-54dc-9b61-911ce2d535ff:
+    id: 4f18d6da-5780-54dc-9b61-911ce2d535ff
+    name: Bifrost Docs export retention
+    source_type: schedule
+    is_active: true
+    cron_expression: "7 * * * *"
+    timezone: UTC
+    schedule_enabled: true
+    overlap_policy: skip
+    subscriptions:
+      - id: d13883ad-9099-52c4-ac60-e38c9f9aa852
+        target_type: workflow
+        workflow_id: b581698c-95a1-54df-aad1-9b7d209793f6
+        is_active: true
+  65eb4ada-4dd2-5964-b450-161a5e9f75f1:
+    id: 65eb4ada-4dd2-5964-b450-161a5e9f75f1
+    name: Bifrost Docs daily domain and certificate checks
+    source_type: schedule
+    is_active: true
+    cron_expression: "23 5 * * *"
+    timezone: UTC
+    schedule_enabled: true
+    overlap_policy: skip
+    subscriptions:
+      - id: f569a091-1628-526f-8f3f-be99b844c6b1
+        target_type: workflow
+        workflow_id: e55bbcd3-458a-58e7-9768-b20e13618799
+        is_active: true
+      - id: b29e7c91-e146-51e8-98ef-a482c368f6cc
+        target_type: workflow
+        workflow_id: 78bad7ef-bb34-5170-b265-9bc2f98141ce
+        is_active: true
+      - id: 570fa754-b652-401e-99b2-2a61b7ff0d4b
+        target_type: workflow
+        workflow_id: 3f47517e-89a2-505e-819e-ba17a07e8d43
+        is_active: true
   7f22b6f7-6e69-4a9a-aef3-da4fd4ab2a47:
     id: 7f22b6f7-6e69-4a9a-aef3-da4fd4ab2a47
     name: 'Bifrost Docs: Describe pending screenshots'

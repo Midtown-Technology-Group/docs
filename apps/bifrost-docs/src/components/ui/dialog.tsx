@@ -50,14 +50,16 @@ const DialogOverlay = React.forwardRef<
 function DialogContent({
   className,
   children,
+  container,
   showCloseButton = true,
   onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  container?: HTMLElement | null
   showCloseButton?: boolean
 }) {
   return (
-    <DialogPortal>
+    <DialogPortal container={container}>
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
@@ -108,6 +110,7 @@ function DialogFooter({
   children,
   ...props
 }: React.ComponentProps<"div"> & {
+  container?: HTMLElement | null
   showCloseButton?: boolean
 }) {
   return (

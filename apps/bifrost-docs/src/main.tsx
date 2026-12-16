@@ -62,7 +62,8 @@ if (import.meta.env.DEV) {
     throw new Error("Start this Solution with `bifrost solution start` or configure its bound Bifrost instance.");
   }
   mount(mountEl, {
-    basename: "/",
+    // `solution start` may serve the app beneath its hosted path.
+    basename: window.location.pathname.match(/^\/apps\/[^/]+/)?.[0] ?? "/",
     baseUrl,
     token,
     orgScope: import.meta.env.VITE_BIFROST_ORG_ID ?? null,

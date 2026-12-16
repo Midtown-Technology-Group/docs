@@ -9,12 +9,24 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from modules.assets import ASSETS_TABLE
+
 NAMESPACE = uuid.UUID("bc379242-26d8-5fc6-9986-b659b8ab71f4")
 
 
 def stable_id(target_org_id: str, resource_type: str, source_id: str) -> str:
     material = f"bifrost-docs:{target_org_id}:{resource_type}:{source_id}"
     return str(uuid.uuid5(NAMESPACE, material))
+
+
+# IT Glue flexible asset types are account-wide, so Docs keeps one shared row per
+# source type instead of a copy in every organization. Shared rows carry no
+# organization_id; every Docs user may read type definitions (field layouts only).
+SHARED_ASSET_TYPE_SCOPE = "shared"
+
+
+def shared_asset_type_id(source_type_id: str) -> str:
+    return stable_id(SHARED_ASSET_TYPE_SCOPE, "flexible_asset_types", str(source_type_id))
 
 
 def migration_item_id(
@@ -117,6 +129,27 @@ def canonical_source_fingerprint(source: Any) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _sections_without_images(value: Any) -> Any:
+    """Section list without ``document_images``, whose signed links change on every fetch."""
+    if not isinstance(value, list):
+        return value
+    sections: list[Any] = []
+    for section in value:
+        if not isinstance(section, Mapping):
+            sections.append(section)
+            continue
+        section_copy = dict(section)
+        section_attrs = section_copy.get("attributes")
+        if isinstance(section_attrs, Mapping):
+            section_copy["attributes"] = {
+                str(attr_key): attr_value
+                for attr_key, attr_value in section_attrs.items()
+                if str(attr_key).replace("-", "_") != "document_images"
+            }
+        sections.append(section_copy)
+    return sections
+
+
 def hydrated_document_content_fingerprint(source: Any) -> str:
     """Fingerprint document-owned source fields, excluding separately synced files.
 
@@ -134,24 +167,18 @@ def hydrated_document_content_fingerprint(source: Any) -> str:
         normalized = str(key).replace("-", "_")
         if normalized == "_included":
             continue
-        if normalized != "_sections" or not isinstance(value, list):
+        if normalized == "_sections":
+            projection[str(key)] = _sections_without_images(value)
+        elif normalized == "attributes" and isinstance(value, Mapping):
+            projection[str(key)] = {
+                str(attr_key): (
+                    _sections_without_images(attr_value)
+                    if str(attr_key).replace("-", "_") == "sections" else attr_value
+                )
+                for attr_key, attr_value in value.items()
+            }
+        else:
             projection[str(key)] = value
-            continue
-        sections: list[Any] = []
-        for section in value:
-            if not isinstance(section, Mapping):
-                sections.append(section)
-                continue
-            section_copy = dict(section)
-            section_attrs = section_copy.get("attributes")
-            if isinstance(section_attrs, Mapping):
-                section_copy["attributes"] = {
-                    str(attr_key): attr_value
-                    for attr_key, attr_value in section_attrs.items()
-                    if str(attr_key).replace("-", "_") != "document_images"
-                }
-            sections.append(section_copy)
-        projection[str(key)] = sections
     return canonical_source_fingerprint(projection)
 
 
@@ -236,6 +263,27 @@ def project_flexible_asset_traits(
     return safe_traits, sorted(redacted_fields)
 
 
+def flexible_asset_secret_refs(traits: Any, secret_fields: list[str] | set[str]) -> dict[str, str]:
+    """Map each protected trait to the IT Glue password that holds its value.
+
+    IT Glue stores a password field's trait value as the ID of the embedded
+    password record (resource type ``flexible-asset-traits``). The ID is not a
+    secret: it links the field to the encrypted Docs password, whose value is
+    revealed through the usual checked workflow.
+    """
+    if not isinstance(traits, Mapping):
+        return {}
+    wanted = {str(name) for name in secret_fields}
+    refs: dict[str, str] = {}
+    for name, value in traits.items():
+        if str(name) not in wanted or isinstance(value, bool):
+            continue
+        text = str(value).strip() if isinstance(value, (int, str)) else ""
+        if text.isdigit():
+            refs[str(name)] = text
+    return refs
+
+
 def safe_file_name(value: str | None) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", (value or "file").strip()).strip("._")
     return (cleaned or "file")[:180]
@@ -277,10 +325,12 @@ RESOURCE_SPECS: tuple[ResourceSpec, ...] = (
     ResourceSpec("document_folders", "/organizations/{org}/relationships/document_folders", "docs-document-folders"),
     ResourceSpec("password_folders", "/organizations/{org}/relationships/password_folders", "docs-password-folders"),
     ResourceSpec("locations", "/organizations/{org}/relationships/locations", "docs-locations", "attachments,related_items"),
-    ResourceSpec("configurations", "/organizations/{org}/relationships/configurations", "docs-configurations", "configuration_interfaces,attachments,related_items"),
+    ResourceSpec("configurations", "/organizations/{org}/relationships/configurations", ASSETS_TABLE, "configuration_interfaces,attachments,related_items"),
     ResourceSpec("documents", "/organizations/{org}/relationships/documents", "docs-documents", "attachments,related_items"),
-    ResourceSpec("flexible_assets", "/organizations/{org}/relationships/flexible_assets", "docs-flexible-assets", "attachments,passwords,related_items"),
+    ResourceSpec("flexible_assets", "/organizations/{org}/relationships/flexible_assets", ASSETS_TABLE, "attachments,passwords,related_items"),
     ResourceSpec("passwords", "/organizations/{org}/relationships/passwords", "docs-passwords", "attachments,related_items"),
+    ResourceSpec("domains", "/organizations/{org}/relationships/domains", "docs-domains"),
+    ResourceSpec("ssl_certificates", "/organizations/{org}/relationships/ssl_certificates", "docs-ssl-certificates"),
 )
 
 
@@ -301,6 +351,11 @@ _RELATED_ITEM_RESOURCE_KIND_ALIASES = {
     "flexible_assets": "flexible_assets",
     "password": "passwords",
     "passwords": "passwords",
+    "domain": "domains",
+    "domains": "domains",
+    "ssl_certificate": "ssl_certificates",
+    "ssl_certificates": "ssl_certificates",
+    "sslcertificate": "ssl_certificates",
 }
 
 
@@ -311,3 +366,57 @@ def canonical_related_item_resource_kind(value: Any) -> str | None:
     if canonical in DEFAULT_RESOURCE_TYPES:
         return canonical
     return None
+
+
+_RELATIONSHIP_RAW_ATTRIBUTES = {
+    "asset_id", "source_type", "destination_type", "destination_id", "resource_type",
+    "resource_id", "asset_type", "relationship_type", "resource_type_name", "restricted",
+}
+
+
+# Bulky source fields with a single home elsewhere: section and body HTML live in
+# the row's ``content`` column, flexible-asset field definitions in ``fields``,
+# and image ``*-src`` values are signed links that expire within hours.
+_HEAVY_SOURCE_KEYS = {"_included", "_sections", "_fields"}
+_HEAVY_SOURCE_ATTRIBUTES = {"sections", "content", "rendered_content", "thumbnail_src", "slim_src", "certificate"}
+
+
+def stored_source_projection(source: Any, scrubber: Any) -> Any:
+    """Persisted source metadata: identity, scalar attributes and relationships.
+
+    ``_included`` can carry related password/contact records (with notes and
+    usernames) that the parent row's readers must not receive. Body HTML,
+    sections, field definitions and expiring image links are dropped because
+    each has a canonical column (or none worth keeping); change detection uses
+    the ``source_content_fingerprint`` column instead of re-reading them.
+    """
+    if not isinstance(source, Mapping):
+        return scrubber(source)
+    kept = {key: value for key, value in source.items() if str(key) not in _HEAVY_SOURCE_KEYS}
+    attrs = kept.get("attributes")
+    if isinstance(attrs, Mapping):
+        kept["attributes"] = {
+            key: value for key, value in attrs.items()
+            if str(key).replace("-", "_") not in _HEAVY_SOURCE_ATTRIBUTES
+        }
+    return scrubber(kept)
+
+
+def presentation_fingerprint(content: Any) -> str:
+    """Hash of the document body the sync last wrote; a mismatch means a local edit."""
+    return hashlib.sha256(str(content or "").encode("utf-8")).hexdigest()
+
+
+def relationship_source_projection(item: Any, scrubber: Any) -> Any:
+    """Keep only the identifiers provenance checks need; drop names, notes, and URLs."""
+    if not isinstance(item, Mapping):
+        return None
+    attrs = item.get("attributes") if isinstance(item.get("attributes"), Mapping) else {}
+    kept = {
+        str(key): value for key, value in attrs.items()
+        if str(key).replace("-", "_") in _RELATIONSHIP_RAW_ATTRIBUTES
+    }
+    projected: dict[str, Any] = {"id": item.get("id"), "attributes": kept}
+    if item.get("type") is not None:
+        projected["type"] = item.get("type")
+    return scrubber(projected)

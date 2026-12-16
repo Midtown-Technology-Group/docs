@@ -26,6 +26,15 @@ describe("shared Docs organization state", () => {
   fireEvent.click(screen.getByText("Select header"));
   expect(screen.getByLabelText("catalog")).toHaveTextContent("org-1:Northern Star");
  });
+ it("uses the route's organization while the caller's mode loads, then the resolved scope", async () => {
+  let finish!: (value: unknown) => void;
+  mocks.mutate.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  app("/org/org-2/documents", { id: "viewer-1", is_superuser: false });
+  expect(screen.getByLabelText("header")).toHaveTextContent(/^org-2:none$/);
+  await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+  finish({ caller_mode: "fixed", own_organization_id: "org-1", organizations: [{ id: "org-1", name: "Northern Star" }] });
+  await waitFor(() => expect(screen.getByLabelText("header")).toHaveTextContent("org-1:Northern Star"));
+ });
  it("reports a missing organization without falling back to the platform endpoint", async () => {
   mocks.mutate.mockResolvedValue({ caller_mode: "missing", own_organization_id: null, organizations: [] });
   app("/", { is_superuser: false, organization_id: null });

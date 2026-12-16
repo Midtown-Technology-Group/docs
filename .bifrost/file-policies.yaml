@@ -17,12 +17,26 @@ file_policies:
                     - {call: has_role, args: ["Bifrost Docs Reader"]}
                     - {call: has_role, args: ["Bifrost Docs Editor"]}
                     - {call: has_role, args: ["Bifrost Docs Administrator"]}
+                # Limited provider staff reach only the file prefixes of their
+                # granted organizations and record types (Administrators are unlimited).
+                - or:
+                    - {call: has_role, args: ["Bifrost Docs Administrator"]}
+                    - not: {in: [{user: user_id}, {claims: docs_staff_limited}]}
+                    - path_within_any: [{file: path}, {claims: docs_staff_file_paths}]
             - and:
                 - or:
                     - {call: has_role, args: ["Bifrost Docs Reader"]}
                     - {call: has_role, args: ["Bifrost Docs Editor"]}
                     - {call: has_role, args: ["Bifrost Docs Administrator"]}
                 - path_within_any: [{file: path}, {claims: docs_allowed_file_paths}]
+                # Customer users reach only files of the record types they are granted.
+                - or:
+                    - or:
+                        - path_within_any: [{file: path}, {claims: docs_type_itglue_file_paths}]
+                        - path_within_any: [{file: path}, {claims: docs_legacy_itglue_file_paths}]
+                    - or:
+                        - path_within_any: [{file: path}, {claims: docs_type_bifrost_file_paths}]
+                        - path_within_any: [{file: path}, {claims: docs_legacy_bifrost_file_paths}]
       - name: docs_file_write
         actions: [write, delete]
         when:
@@ -32,11 +46,21 @@ file_policies:
                 - or:
                     - {call: has_role, args: ["Bifrost Docs Editor"]}
                     - {call: has_role, args: ["Bifrost Docs Administrator"]}
+                # Limited provider staff reach only the file prefixes of their
+                # granted organizations and record types (Administrators are unlimited).
+                - or:
+                    - {call: has_role, args: ["Bifrost Docs Administrator"]}
+                    - not: {in: [{user: user_id}, {claims: docs_staff_limited}]}
+                    - path_within_any: [{file: path}, {claims: docs_staff_file_paths}]
             - and:
                 - or:
                     - {call: has_role, args: ["Bifrost Docs Editor"]}
                     - {call: has_role, args: ["Bifrost Docs Administrator"]}
-                - path_within_any: [{file: path}, {claims: docs_allowed_file_paths}]
+                # Customer authors write only native files, never IT Glue-owned copies.
+                - path_within_any: [{file: path}, {claims: docs_writable_file_paths}]
+                - or:
+                    - path_within_any: [{file: path}, {claims: docs_type_bifrost_file_paths}]
+                    - path_within_any: [{file: path}, {claims: docs_legacy_bifrost_file_paths}]
   115ea835-6ed3-5cd6-a9d9-ffec45a0e330:
     id: 115ea835-6ed3-5cd6-a9d9-ffec45a0e330
     location: docs-attachments
@@ -62,14 +86,35 @@ file_policies:
           and:
             - {call: has_role, args: ["Bifrost Docs Administrator"]}
             - path_within_any: [{file: path}, {claims: docs_allowed_file_paths}]
+            - or:
+                - or:
+                    - path_within_any: [{file: path}, {claims: docs_type_itglue_file_paths}]
+                    - path_within_any: [{file: path}, {claims: docs_legacy_itglue_file_paths}]
+                - or:
+                    - path_within_any: [{file: path}, {claims: docs_type_bifrost_file_paths}]
+                    - path_within_any: [{file: path}, {claims: docs_legacy_bifrost_file_paths}]
       - name: docs_restricted_file_customer_write
         actions: [write, delete]
         when:
           and:
             - {call: has_role, args: ["Bifrost Docs Administrator"]}
-            - path_within_any: [{file: path}, {claims: docs_allowed_file_paths}]
+            - path_within_any: [{file: path}, {claims: docs_writable_file_paths}]
+            - or:
+                - path_within_any: [{file: path}, {claims: docs_type_bifrost_file_paths}]
+                - path_within_any: [{file: path}, {claims: docs_legacy_bifrost_file_paths}]
   26ed1ce3-a3e0-43b4-bc36-fb5efde59237:
     id: 26ed1ce3-a3e0-43b4-bc36-fb5efde59237
     location: docs-restricted-attachments
     path: ''
     policies: *docs_restricted_file_policies
+  41d52b59-6c25-5239-a18b-577bdc18d5f5:
+    id: 41d52b59-6c25-5239-a18b-577bdc18d5f5
+    location: docs-exports
+    path: ''
+    # Export zips (which may hold password values) and runbook HTML files are reachable
+    # only through the guarded docs_export_download / docs_runbook_download workflows;
+    # no browser user reads them directly.
+    policies:
+      - name: platform_admin_bypass
+        actions: [read, write, delete, list]
+        when: {user: is_platform_admin}

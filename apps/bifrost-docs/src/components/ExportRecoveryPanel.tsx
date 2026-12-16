@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, RefreshCw, RotateCcw, Trash2, XCircle } from "lucide-react";
-import { useWorkflowMutation } from "bifrost";
+import { useWorkflowMutation } from "@/lib/data";
 import { BfAlert } from "./bifrost/BfAlert";
 import { BfButton } from "./bifrost/BfButton";
 import { BfDialog } from "./bifrost/BfDialog";

@@ -1,0 +1,58 @@
+/* Cap the whole sheet (topbar, header, main + rail) and centre it, so wide screens don't strand the rail at the far edge. */
+.record-sheet { width: 100%; min-width: 0; max-width: 84rem; margin-inline: auto; }
+.record-sheet__header { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 24px; }
+.record-sheet__icon { display: grid; flex: 0 0 auto; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: color-mix(in srgb, var(--bf-primary) 12%, transparent); color: var(--bf-primary); }
+.record-sheet__icon svg { width: 24px; height: 24px; }
+.record-sheet__heading { display: grid; gap: 8px; min-width: 0; }
+.record-sheet__kind { margin: 0; color: var(--bf-muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.record-sheet__heading h1 { margin: 0; color: var(--bf-ink); font-family: var(--bf-font-display); font-size: clamp(24px, 2.2vw, 30px); font-weight: 650; line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.record-sheet__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; align-items: start; }
+.record-sheet.is-wide .record-sheet__grid { grid-template-columns: minmax(0, 1fr) minmax(220px, 260px); }
+.record-sheet__main { display: grid; gap: 20px; min-width: 0; }
+.record-sheet.is-wide .record-sheet__rail { position: sticky; top: 24px; }
+.record-sheet:not(.is-wide) .record-sheet__rail { margin-top: 8px; padding-top: 24px; border-top: 1px solid var(--bf-line); }
+.wiki-crumbs__current { display: inline-block; max-width: 28ch; overflow: hidden; padding: 3px 6px; color: var(--bf-ink); text-overflow: ellipsis; white-space: nowrap; }
+
+.record-section { padding: 18px 20px; border: 1px solid var(--bf-line); border-radius: var(--bf-radius-surface); background: var(--bf-paper); }
+.record-section__title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--bf-ink); font-family: var(--bf-font-sans); font-size: 13px; font-weight: 600; }
+.record-section__title svg { color: var(--bf-primary); }
+/* Label above value in a responsive grid: no gap between a short label and its value, and long values get the whole cell. */
+.record-props { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 18px 32px; margin: 0; }
+.record-prop { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.record-prop.is-wide { grid-column: 1 / -1; }
+.record-prop.is-stacked dd { display: block; }
+.record-prop dt { display: flex; align-items: center; gap: 4px; min-height: 20px; color: var(--bf-muted); font-size: 12px; font-weight: 500; letter-spacing: normal; line-height: 1.5; text-transform: none; overflow-wrap: anywhere; }
+.record-prop dd { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin: 0; color: var(--bf-ink); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.record-prop__empty { color: color-mix(in srgb, var(--bf-muted) 80%, transparent); font-style: italic; }
+.record-prop__mono { font-family: var(--bf-font-mono); font-size: 12.5px; }
+.record-prop__link { display: inline-flex; align-items: center; gap: 4px; color: var(--bf-primary); text-decoration: none; overflow-wrap: anywhere; }
+.record-prop__link:hover { text-decoration: underline; }
+.record-prop__link svg { flex: 0 0 auto; }
+.record-copy { display: inline-grid; flex: 0 0 auto; place-items: center; width: 24px; height: 24px; margin-left: 2px; border: 0; border-radius: 6px; background: transparent; color: var(--bf-muted); cursor: pointer; opacity: 0; transition: opacity var(--bf-motion-feedback) var(--bf-ease-out); align-self: center; }
+.record-prop:hover .record-copy, .record-copy:focus-visible, .record-copy.is-copied { opacity: 1; }
+.record-copy:hover { background: var(--bf-cool); color: var(--bf-ink); }
+.record-copy.is-copied { color: var(--bf-success); }
+.record-copy:focus-visible { outline: 2px solid var(--bf-primary); outline-offset: 1px; }
+@media (hover: none) { .record-copy { opacity: 1; } }
+.record-prop dt .record-copy { width: 20px; height: 20px; margin: -2px 0; }
+.record-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.record-chip { display: inline-flex; align-items: center; padding: 1px 9px; border: 1px solid var(--bf-line); border-radius: 999px; background: var(--bf-canvas); color: var(--bf-ink); font-size: 12.5px; line-height: 1.6; text-decoration: none; }
+.record-chip.is-link { color: var(--bf-primary); }
+.record-chip.is-link:hover { border-color: var(--bf-primary); }
+.record-callout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px dashed color-mix(in srgb, var(--bf-primary) 40%, var(--bf-line)); border-radius: var(--bf-radius-surface); background: color-mix(in srgb, var(--bf-primary) 5%, var(--bf-paper)); color: var(--bf-ink); font-size: 13px; line-height: 1.5; }
+.record-callout strong { display: block; margin-bottom: 2px; }
+.record-section .rich-content { font-size: 14px; line-height: 1.65; }
+.record-prop dd .rich-content > :first-child { margin-top: 0; }
+.record-prop dd .rich-content > :last-child { margin-bottom: 0; }
+.record-embedded-secret .secret-field { max-width: 560px; }
+.record-notes { margin: 0; color: var(--bf-ink); font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .record-sheet__icon { width: 40px; height: 40px; border-radius: 10px; }
+  .record-section { padding: 14px 16px; }
+}
+.record-interfaces { margin-top: 12px; }
+.record-address { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.record-secret { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--bf-line); }
+.record-secret__label { color: var(--bf-muted); font-size: 12.5px; }
+.record-secret__source { justify-self: start; font-size: 12.5px; }
+.record-embedded-secret { display: grid; gap: 6px; width: 100%; } .record-prop.is-wide dd { display: block; }

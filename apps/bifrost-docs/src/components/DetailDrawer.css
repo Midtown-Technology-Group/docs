@@ -1,0 +1,60 @@
+.bds-dialog.bds-drawer {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(700px, 100vw);
+  height: 100dvh;
+  background: var(--bf-canvas);
+  box-shadow: -12px 0 44px #1026311c;
+}
+.bds-drawer::backdrop { background: rgb(12 32 42 / 28%); }
+.bds-drawer .bds-drawer::backdrop, .bds-drawer[open] ~ .bds-drawer::backdrop { background: transparent; }
+.bds-drawer > .bds-dialog__surface {
+  height: 100%; max-height: 100%; border: 0; border-left: 1px solid var(--bf-line);
+  background: var(--bf-canvas); animation: none;
+}
+.bds-drawer > .bds-dialog__surface > header {
+  flex: none; gap: 6px; align-items: center; padding: 12px 20px 12px 28px;
+  background: var(--bf-paper);
+}
+.bds-drawer > .bds-dialog__surface > header > div { margin-right: auto; min-width: 0; }
+.bds-drawer > .bds-dialog__surface > header h3 {
+  font: 600 15px/1.4 var(--bf-font-sans); letter-spacing: -.01em; overflow-wrap: anywhere;
+}
+.bds-drawer > .bds-dialog__surface > header :is(button,a) {
+  display: grid; place-items: center; width: 34px; height: 34px; flex: none;
+  border-radius: 8px; color: var(--bf-muted); cursor: pointer;
+}
+.bds-drawer > .bds-dialog__surface > header :is(button,a):hover { background: var(--bf-cool); color: var(--bf-ink); }
+.bds-drawer > .bds-dialog__surface > .bds-dialog__body { flex: 1; padding: 24px 28px 40px; }
+.bds-drawer .docs-page.detail-page { width: 100%; min-width: 0; margin: 0; padding: 0; }
+.bds-drawer .record-sheet__grid { gap: 20px; }
+/* The rail already has one full-width divider. Its sections sit side by side. */
+.bds-drawer .record-sheet:not(.is-wide) .record-sheet__rail {
+  margin-top: 4px; padding-top: 18px; gap: 24px;
+}
+.bds-drawer .record-sheet__rail.wiki-doc__support > section {
+  padding: 0; border-top: 0;
+}
+.bds-drawer .record-sheet__header h1 { font-size: 26px; }
+.bds-drawer .wiki-doc__topbar { margin-bottom: 16px; }
+.bds-drawer .wiki-doc__actions { flex-wrap: wrap; }
+.bds-drawer .wiki-doc__title { font-size: 28px; }
+.bds-drawer .wiki-doc__body { overflow-wrap: anywhere; }
+.bds-drawer .wiki-doc__body img { max-width: 100%; }
+.bds-drawer .record-section { border-radius: 12px; }
+.bds-drawer .record-sheet__heading { flex: 1; }
+.docs-record-preview .docs-record-excerpt { margin: 0; padding: 0 17px 14px; color: var(--bf-muted); font-size: 13px; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .bds-dialog.bds-drawer[open] { animation: drawer-enter 210ms cubic-bezier(.2,.8,.25,1); }
+  @keyframes drawer-enter { from { transform: translateX(100%); } }
+}
+@media (max-width: 640px) {
+  .bds-drawer > .bds-dialog__surface > header { padding: 9px 12px 9px 18px; }
+  .bds-drawer > .bds-dialog__surface > .bds-dialog__body { padding: 18px 16px 32px; }
+  .bds-drawer .record-sheet__header { gap: 12px; }
+  .bds-drawer .record-sheet__header h1 { font-size: 22px; }
+}
+
+.docs-rich-field { grid-column: 1 / -1; min-width: 0; display: grid; gap: 6px; }
+.docs-rich-field > button { justify-self: start; }
+.docs-rich-field .rich-editor .ProseMirror { min-height: 136px; }

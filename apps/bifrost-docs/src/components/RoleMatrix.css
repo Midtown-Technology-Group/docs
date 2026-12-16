@@ -1,0 +1,12 @@
+.role-matrix__group { margin: 4px 0 0; color: var(--bf-muted); font-family: var(--bf-font-sans); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.role-matrix__head { display: inline-grid; justify-items: center; line-height: 1.2; }
+.role-matrix__head small { color: var(--bf-muted); font-size: 10.5px; font-weight: 500; }
+.role-matrix__yes { color: var(--bf-success, #16a34a); }
+.role-matrix__no { color: var(--bf-muted); opacity: .5; }
+.role-matrix__limit { color: var(--bf-ink); font-size: 11.5px; white-space: nowrap; }
+.role-matrix__notes { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--bf-muted); font-size: 12.5px; }
+.role-matrix__role, .role-matrix__action { display: grid; line-height: 1.25; }
+.role-matrix__role small, .role-matrix__action small { color: var(--bf-muted); font-size: 11px; }
+.role-matrix .bds-data-table__table th { white-space: normal; line-height: 1.25; }
+.role-matrix__toggle { display: inline-flex; align-items: center; gap: 6px; justify-self: start; padding: 4px 0; border: 0; background: none; color: var(--bf-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.role-matrix__toggle:focus-visible { outline: 2px solid var(--bf-focus, currentColor); outline-offset: 2px; border-radius: 4px; }

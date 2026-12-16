@@ -1,0 +1,42 @@
+.access-settings { display: grid; gap: 16px; min-width: 0; }
+.access-settings__intro { margin: 0; color: var(--bf-muted); font-size: 13px; line-height: 1.55; }
+.access-settings__muted { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--bf-muted); font-size: 13px; }
+.access-settings__saved { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--bf-success); font-size: 13px; }
+.access-card { display: grid; gap: 14px; padding: 18px 20px; border: 1px solid var(--bf-line); border-radius: var(--bf-radius-surface); background: var(--bf-paper); }
+.access-card > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.access-card h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-family: var(--bf-font-sans); font-size: 14px; font-weight: 600; }
+.access-card h2 svg { color: var(--bf-primary); }
+.type-picker { display: grid; gap: 10px; }
+.type-picker__group { display: flex; flex-wrap: wrap; gap: 6px; }
+.type-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--bf-line); border-radius: 999px; background: var(--bf-canvas); color: var(--bf-ink); font-size: 13px; cursor: pointer; user-select: none; }
+.type-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.type-chip:focus-within { outline: 2px solid var(--bf-primary); outline-offset: 1px; }
+.type-chip.is-on { border-color: color-mix(in srgb, var(--bf-primary) 55%, var(--bf-line)); background: color-mix(in srgb, var(--bf-primary) 12%, var(--bf-paper)); color: var(--bf-primary); font-weight: 500; }
+.type-chip.is-asset { font-size: 12.5px; }
+.access-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.access-list li { display: grid; grid-template-columns: minmax(160px, 240px) minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--bf-line); }
+.access-list li:first-child { border-top: 0; }
+.access-list__who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.access-list__who svg { flex: 0 0 auto; color: var(--bf-muted); }
+.access-list__who span { display: grid; min-width: 0; }
+.access-list__who strong { overflow: hidden; font-size: 13.5px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.access-list__who small { color: var(--bf-muted); font-size: 12px; }
+.access-list__types { color: var(--bf-ink); font-size: 13px; }
+.access-list__buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.access-list__edit { display: grid; grid-column: 2 / -1; gap: 10px; }
+.access-add { display: grid; gap: 12px; padding: 14px; border: 1px dashed var(--bf-line); border-radius: 8px; }
+@media (max-width: 640px) { .access-list li { grid-template-columns: minmax(0, 1fr) auto; } .access-list__types { grid-column: 1 / -1; } .access-list__edit { grid-column: 1 / -1; } .access-card { padding: 14px; } }
+.access-settings__warn { color: var(--bf-warning, #b45309); font-weight: 500; }
+.staff-table__filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; width: 100%; }
+.staff-table__filters > * { flex: 1 1 220px; max-width: 320px; }
+.staff-table__who { display: grid; min-width: 0; line-height: 1.3; }
+.staff-table__who strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.staff-table__who small { overflow: hidden; color: var(--bf-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.staff-dialog { display: grid; gap: 14px; min-width: min(560px, 100%); }
+.access-default__summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 0; font-size: 13px; }
+.access-default__summary strong { font-weight: 600; }
+.access-default__summary span { color: var(--bf-muted); }
+.access-dialog__section { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--bf-line); }
+.access-dialog__section > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.access-dialog__section h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; }
+.access-dialog__section .access-list li { grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) auto; }

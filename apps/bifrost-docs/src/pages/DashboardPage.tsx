@@ -1,52 +1,31 @@
-import { Link } from "react-router-dom";
-import { Building2, FileText, KeyRound, Layers, MapPin, Server, type LucideIcon } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
+import { Link, Navigate } from "react-router-dom";
+import { Building2, FileText, History, Search } from "lucide-react";
+import { useBifrostContext } from "bifrost";
+import { OrganizationDirectory } from "@/components/OrganizationDirectory";
 import { useDocsOrganizations } from "@/components/layout/useDocsOrganizations";
-import { useRecentRecords, type RecentRecord } from "@/components/layout/recentRecords";
+import { useRecentRecords } from "@/components/layout/recentRecords";
+import { openCatalogSearch, RECORD_ICONS } from "./OrgHomePage";
+import "./HomePages.css";
 
-const RECORD_TYPES: Record<string, { icon: LucideIcon; label: string; route: string }> = {
-  documents: { icon: FileText, label: "Document", route: "documents" },
-  passwords: { icon: KeyRound, label: "Password", route: "passwords" },
-  configurations: { icon: Server, label: "Configuration", route: "configurations" },
-  locations: { icon: MapPin, label: "Location", route: "locations" },
-  "flexible-assets": { icon: Layers, label: "Asset", route: "assets" },
-};
-
-function RecentCard({ record, organizationName }: { record: RecentRecord; organizationName?: string }) {
-  const config = record.kind === "organizations"
-    ? { icon: Building2, label: "Organization", route: "" }
-    : RECORD_TYPES[record.kind];
-  if (!config) return null;
-  const Icon = config.icon;
-  const to = record.kind === "organizations"
-    ? `/org/${encodeURIComponent(record.id)}`
-    : `/org/${encodeURIComponent(record.organizationId)}/${config.route}/${encodeURIComponent(record.id)}`;
-
-  return (
-    <Link to={to} className="min-w-[180px] no-underline outline-none focus-visible:ring-2 focus-visible:ring-[var(--bf-primary)]">
-      <Card className="h-full min-w-[180px] transition-colors hover:border-[var(--bf-primary)]">
-        <CardContent className="flex items-center gap-3 pt-[var(--card-spacing)]">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--bf-radius-control)] bg-[color-mix(in_srgb,var(--bf-primary)_10%,transparent)] text-[var(--bf-primary)]"><Icon className="h-4 w-4" aria-hidden="true" /></span>
-          <span className="min-w-0"><span className="block truncate text-sm font-medium text-[var(--bf-ink)]">{record.name}</span><span className="block truncate text-xs text-[var(--bf-muted)]">{record.kind === "organizations" ? config.label : organizationName ?? config.label}</span></span>
-        </CardContent>
-      </Card>
-    </Link>
-  );
-}
+const ROUTES: Record<string, string> = { documents: "documents", passwords: "passwords", locations: "locations", domains: "domains", "ssl-certificates": "ssl-certificates", "flexible-assets": "flexible-assets" };
 
 export function DashboardPage() {
-  const { organizations } = useDocsOrganizations();
+  const { organizations, mode, loading } = useDocsOrganizations();
+  const context = useBifrostContext() as { user?: { name?: string } } | undefined;
   const recent = useRecentRecords();
-  const organizationNames = new Map(organizations.map((organization) => [organization.id, organization.name]));
-  const recentOrganizations = recent.filter((record) => record.kind === "organizations").slice(0, 6);
-  const recentItems = recent.filter((record) => record.kind !== "organizations" && RECORD_TYPES[record.kind]).slice(0, 6);
-
-  return (
-    <div className="docs-page">
-      <section className="page-heading"><div><h1>Dashboard</h1><p>Welcome to Bifrost Docs.</p></div></section>
-      {recentOrganizations.length > 0 && <section aria-label="Recent organizations"><h2 className="mb-4 text-lg font-semibold">Recent Organizations</h2><div className="flex gap-4 overflow-x-auto pb-2">{recentOrganizations.map((record) => <RecentCard key={`${record.kind}:${record.id}`} record={record} />)}</div></section>}
-      {recentItems.length > 0 && <section aria-label="Recent items"><h2 className="mb-4 text-lg font-semibold">Recent Items</h2><div className="flex gap-4 overflow-x-auto pb-2">{recentItems.map((record) => <RecentCard key={`${record.kind}:${record.id}`} record={record} organizationName={organizationNames.get(record.organizationId)} />)}</div></section>}
-      <section className="text-[var(--bf-muted)]"><p>Select an organization from the header to get started, or <Link to="/organizations" className="inline-flex min-h-6 items-center font-medium text-[var(--bf-primary)] underline underline-offset-3">Browse organizations</Link>.</p></section>
-    </div>
-  );
+  const names = new Map(organizations.map(organization => [organization.id, organization.name]));
+  if (!loading && mode.kind === "fixed") return <Navigate replace to={`/org/${encodeURIComponent(mode.organizationId)}`} />;
+  const recentOrganizations = recent.filter(record => record.kind === "organizations").map(record => record.id);
+  const recentItems = recent.filter(record => record.kind !== "organizations" && ROUTES[record.kind]).slice(0, 6);
+  const firstName = context?.user?.name?.split(" ")[0];
+  return <div className="docs-page home-page">
+    <header className="home-hero">
+      <div><p className="home-hero__kicker">Bifrost Docs</p><h1>{firstName ? `Welcome back, ${firstName}` : "Welcome back"}</h1><p>Open an organization to browse its documents, passwords, and assets.</p></div>
+      <button type="button" className="home-search" onClick={openCatalogSearch}><Search size={16} aria-hidden="true" /><span>Search all documentation…</span><kbd>⌘K</kbd></button>
+    </header>
+    {recentItems.length > 0 && <section aria-labelledby="dashboard-recent"><h2 id="dashboard-recent" className="home-section-title"><History size={15} aria-hidden="true" />Jump back in</h2>
+      <ul className="home-recent-strip">{recentItems.map(record => { const Icon = RECORD_ICONS[record.kind] ?? FileText; return <li key={`${record.kind}:${record.id}`}><Link to={`/org/${encodeURIComponent(record.organizationId)}/${ROUTES[record.kind]}/${encodeURIComponent(record.id)}`}><Icon size={16} aria-hidden="true" /><span><strong>{record.name}</strong><small>{names.get(record.organizationId) ?? "Organization"}</small></span></Link></li>; })}</ul>
+    </section>}
+    <section aria-labelledby="dashboard-orgs"><h2 id="dashboard-orgs" className="home-section-title"><Building2 size={15} aria-hidden="true" />Organizations</h2><OrganizationDirectory pinned={recentOrganizations} /></section>
+  </div>;
 }

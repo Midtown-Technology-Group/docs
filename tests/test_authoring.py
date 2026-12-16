@@ -75,7 +75,7 @@ def test_create_draft_writes_a_native_scoped_draft_and_audit_event(monkeypatch) 
         )
     )
 
-    assert result == {"document_id": "native-doc-1", "organization_id": "customer-a", "status": "draft"}
+    assert result == {"document_id": "native-doc-1", "organization_id": "customer-a", "status": "draft", "restricted": False}
     document = tables.rows["native-doc-1"]
     assert document["source_system"] == "bifrost"
     assert document["source_id"] == "native-doc-1"
@@ -86,6 +86,114 @@ def test_create_draft_writes_a_native_scoped_draft_and_audit_event(monkeypatch) 
     audit = next(data for table, _, data, _ in tables.inserts if table == authoring.AUDIT_TABLE)
     assert audit["event_type"] == "document.draft_created"
     assert audit["organization_id"] == "customer-a"
+
+
+def test_draft_metadata_is_optional_partial_and_revisioned(monkeypatch, revision_store) -> None:
+    tables = _Tables()
+    _set_context(monkeypatch, org_id="customer-a")
+    monkeypatch.setattr(authoring, "tables", tables)
+    monkeypatch.setattr(authoring.uuid, "uuid4", lambda: "native-doc-1")
+
+    asyncio.run(
+        authoring.docs_create_draft(
+            organization_id="customer-a",
+            title="VPN recovery",
+            content="Use the managed VPN client.",
+            metadata={
+                "version_label": "3.2",
+                "owner": "Network team",
+                "last_reviewed_at": "2026-12-01",
+            },
+        )
+    )
+    asyncio.run(
+        authoring.docs_update_draft(
+            "native-doc-1",
+            metadata={"owner": "", "next_review_at": "2027-06-01"},
+        )
+    )
+
+    document = tables.rows["native-doc-1"]
+    assert document["version_label"] == "3.2"  # an omitted field is preserved
+    assert document["owner"] is None  # a blank supplied value clears it
+    assert document["last_reviewed_at"] == "2026-12-01"
+    assert document["next_review_at"] == "2027-06-01"
+    [revision] = revision_store.rows.values()
+    assert revision["values"]["owner"] == "Network team"
+
+
+def test_draft_authoring_replaces_cid_image_placeholders_in_one_call(monkeypatch) -> None:
+    """Authors can persist an inline screenshot without a separate file workflow."""
+    tables = _Tables()
+    _set_context(monkeypatch, org_id="customer-a")
+    monkeypatch.setattr(authoring, "tables", tables)
+    identifiers = iter((
+        "native-doc-1",
+        "123e4567-e89b-12d3-a456-426614174000",
+        "123e4567-e89b-12d3-a456-426614174001",
+        "revision-1",
+    ))
+    monkeypatch.setattr(authoring.uuid, "uuid4", lambda: next(identifiers))
+
+    class _Files:
+        def __init__(self) -> None:
+            self.writes: list[tuple[str, bytes, dict]] = []
+
+        async def write_bytes(self, path: str, content: bytes, **kwargs) -> None:
+            self.writes.append((path, bytes(content), kwargs))
+
+    files = _Files()
+    grants: list[str] = []
+    registrations: list[dict] = []
+
+    async def ensure_file_grant(organization_id: str) -> dict[str, str]:
+        grants.append(organization_id)
+        return {"organization_id": organization_id}
+
+    async def register_attachment(**kwargs) -> dict[str, str]:
+        registrations.append(kwargs)
+        return {"attachment_id": kwargs["storage_path"].split("/")[-2]}
+
+    monkeypatch.setattr(authoring, "files", files)
+    monkeypatch.setattr(authoring, "docs_ensure_file_grant", ensure_file_grant)
+    monkeypatch.setattr(authoring, "docs_register_attachment", register_attachment)
+    screenshot = {
+        "key": "vpn-login",
+        "file_name": "vpn-login.png",
+        "content_type": "image/png",
+        "content_base64": "c2NyZWVuc2hvdC1ieXRlcw==",
+        "alt_text": "VPN sign-in window",
+    }
+
+    created = asyncio.run(
+        authoring.docs_create_draft(
+            organization_id="customer-a",
+            title="VPN recovery",
+            content='<p>Open the VPN client.</p><img src="cid:vpn-login">',
+            inline_images=[screenshot],
+        )
+    )
+    updated = asyncio.run(
+        authoring.docs_update_draft(
+            "native-doc-1",
+            content='<p>Connected.</p><img src="cid:connected">',
+            inline_images=[{**screenshot, "key": "connected", "file_name": "connected.png"}],
+        )
+    )
+
+    first_attachment = "123e4567-e89b-12d3-a456-426614174000"
+    second_attachment = "123e4567-e89b-12d3-a456-426614174001"
+    assert created["inline_image_attachment_ids"] == [first_attachment]
+    assert updated["inline_image_attachment_ids"] == [second_attachment]
+    assert grants == ["customer-a", "customer-a"]
+    assert files.writes == [
+        (f"customer-a/bifrost/documents/native-doc-1/{first_attachment}/vpn-login.png", b"screenshot-bytes", {"location": "docs-attachments", "scope": "customer-a", "create_only": True}),
+        (f"customer-a/bifrost/documents/native-doc-1/{second_attachment}/connected.png", b"screenshot-bytes", {"location": "docs-attachments", "scope": "customer-a", "create_only": True}),
+    ]
+    assert [item["parent_document_id"] for item in registrations] == ["native-doc-1", "native-doc-1"]
+    assert tables.rows["native-doc-1"]["content"] == (
+        f'<p>Connected.</p><img src="bifrost-attachment:{second_attachment}">'
+    )
 
 
 def test_create_draft_persists_only_a_folder_from_the_target_organization(monkeypatch) -> None:
@@ -146,7 +254,7 @@ def test_create_draft_rejects_a_folder_outside_the_target_organization(monkeypat
     assert tables.inserts == []
 
 
-def test_publish_requires_provider_context_confirmation_and_indexes_only_published_content(monkeypatch) -> None:
+def test_editors_publish_drafts_in_their_scope_after_confirmation(monkeypatch, docs_roles) -> None:
     tables = _Tables()
     tables.rows["native-doc-1"] = {
         "organization_id": "customer-a",
@@ -167,15 +275,22 @@ def test_publish_requires_provider_context_confirmation_and_indexes_only_publish
         synced.append((org_id, doc_id))
 
     monkeypatch.setattr(authoring, "sync_document_index", sync)
-    with pytest.raises(authoring.UserError, match="provider or platform"):
+    docs_roles.members = {"role-admin": set(), "role-editor": {"user-1"}}
+    # Another customer's editor cannot publish it.
+    _set_context(monkeypatch, org_id="customer-b")
+    with pytest.raises(authoring.UserError):
         asyncio.run(authoring.docs_publish_draft("native-doc-1", confirmed=True))
-    assert synced == []
-
-    _set_context(monkeypatch, org_id="provider", provider=True)
+    _set_context(monkeypatch, org_id="customer-a")
     with pytest.raises(authoring.UserError, match="confirmation"):
         asyncio.run(authoring.docs_publish_draft("native-doc-1", confirmed=False))
+    # An editor cannot publish a restricted draft.
+    tables.rows["native-doc-1"]["restricted"] = True
+    with pytest.raises(authoring.UserError, match="restricted"):
+        asyncio.run(authoring.docs_publish_draft("native-doc-1", confirmed=True))
+    tables.rows["native-doc-1"]["restricted"] = False
     assert synced == []
 
+    # The customer's own editor publishes it.
     result = asyncio.run(authoring.docs_publish_draft("native-doc-1", confirmed=True))
     assert result == {"document_id": "native-doc-1", "organization_id": "customer-a", "status": "published"}
     assert tables.rows["native-doc-1"]["status"] == "published"
@@ -396,3 +511,28 @@ def test_folder_only_draft_update_preserves_body_and_ticket_citations(monkeypatc
     asyncio.run(authoring.docs_update_draft("doc-1", folder_id="folder-1"))
     assert tables.rows["doc-1"] == {**original, "folder_id": "folder-1", "source_updated_at": tables.rows["doc-1"]["source_updated_at"]}
     assert set(tables.updates[-1][2]) == {"folder_id", "source_updated_at"}
+
+
+def test_agent_reader_cannot_create_or_publish(monkeypatch, docs_roles) -> None:
+    # Agent tool calls are authorized by the agent ACL, so the tool must check roles itself.
+    docs_roles.members = {"role-admin": set(), "role-editor": set()}
+    tables = _Tables()
+    _set_context(monkeypatch, org_id="provider", provider=True)
+    monkeypatch.setattr(authoring, "tables", tables)
+    with pytest.raises(authoring.UserError, match="Editor"):
+        asyncio.run(authoring.docs_create_draft(organization_id="customer-a", title="VPN recovery", content="Use the managed VPN client to reconnect."))
+    tables.rows["doc-1"] = {"organization_id": "customer-a", "source_system": "bifrost", "source_id": "doc-1", "name": "VPN", "content": "Text", "status": "draft", "restricted": False}
+    with pytest.raises(authoring.UserError, match="Editor"):
+        asyncio.run(authoring.docs_publish_draft(document_id="doc-1", confirmed=True))
+    assert tables.inserts == [] and tables.rows["doc-1"]["status"] == "draft"
+
+
+def test_editor_cannot_create_a_draft_in_a_restricted_folder(monkeypatch, docs_roles) -> None:
+    docs_roles.members = {"role-admin": set(), "role-editor": {"user-1"}}
+    tables = _Tables()
+    tables.rows["folder-r"] = {"organization_id": "customer-a", "restricted": True}
+    _set_context(monkeypatch, org_id="provider", provider=True)
+    monkeypatch.setattr(authoring, "tables", tables)
+    with pytest.raises(authoring.UserError, match="restricted folder"):
+        asyncio.run(authoring.docs_create_draft(organization_id="customer-a", title="VPN recovery", content="Use the managed VPN client to reconnect.", folder_id="folder-r"))
+    assert not any(table == authoring.DOCUMENTS_TABLE for table, *_ in tables.inserts)

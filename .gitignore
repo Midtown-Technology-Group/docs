@@ -6,8 +6,8 @@ __pycache__/
 *.pyc
 apps/*/node_modules/
 apps/*/dist/
-apps/*/docs/browser-evidence/
 
-# Keep the selected fixture release evidence; older loose captures stay local.
-docs/browser-evidence/*
-!docs/browser-evidence/release-20261002/
+
+# Local QA captures
+apps/*/docs/browser-evidence/
+docs/browser-evidence/

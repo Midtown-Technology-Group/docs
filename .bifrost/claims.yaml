@@ -7,5 +7,275 @@ claims:
     query:
       table: docs-file-org-grants
       where:
-        eq: [{row: organization_id}, {user: organization_id}]
+        eq:
+        - row: organization_id
+        - user: organization_id
       select: path_prefix
+  7c1f4e2a-9b3d-4a6e-8f50-1e2d3c4b5a69:
+    id: 7c1f4e2a-9b3d-4a6e-8f50-1e2d3c4b5a69
+    name: docs_writable_file_paths
+    description: Native-authoring file prefixes the current Bifrost Docs editor may write.
+    type: list
+    query:
+      table: docs-file-org-grants
+      where:
+        eq:
+        - row: organization_id
+        - user: organization_id
+      select: write_prefix
+  9d2e4f6a-7b8c-4d1e-a3f5-6c7b8a9d0e12:
+    id: 9d2e4f6a-7b8c-4d1e-a3f5-6c7b8a9d0e12
+    name: docs_allowed_types
+    description: Record types the caller may see in their organization (organization-wide and personal grants).
+    type: list
+    query:
+      table: docs-type-grants
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - or:
+          - eq:
+            - row: principal_kind
+            - organization
+          - and:
+            - eq:
+              - row: principal_kind
+              - user
+            - eq:
+              - row: principal_id
+              - user: user_id
+      select: type_key
+  b4c1e7d2-3a5f-4e8b-9c6d-2f1a0e9b8c71:
+    id: b4c1e7d2-3a5f-4e8b-9c6d-2f1a0e9b8c71
+    name: docs_type_itglue_file_paths
+    description: Imported-file prefixes for the record types the caller is granted in their organization.
+    type: list
+    query:
+      table: docs-type-grants
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - or:
+          - eq:
+            - row: principal_kind
+            - organization
+          - and:
+            - eq:
+              - row: principal_kind
+              - user
+            - eq:
+              - row: principal_id
+              - user: user_id
+      select: itglue_path_prefix
+  c5d2f8e3-4b6a-4f9c-8d7e-3a2b1f0c9d82:
+    id: c5d2f8e3-4b6a-4f9c-8d7e-3a2b1f0c9d82
+    name: docs_type_bifrost_file_paths
+    description: Native-file prefixes for the record types the caller is granted in their organization.
+    type: list
+    query:
+      table: docs-type-grants
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - or:
+          - eq:
+            - row: principal_kind
+            - organization
+          - and:
+            - eq:
+              - row: principal_kind
+              - user
+            - eq:
+              - row: principal_id
+              - user: user_id
+      select: bifrost_path_prefix
+  565757f4-1963-5768-bdfe-4f9b793bb35e:
+    id: 565757f4-1963-5768-bdfe-4f9b793bb35e
+    name: docs_staff_types_limited
+    description: Contains the caller when their record types are limited (provider staff).
+    type: list
+    query:
+      table: docs-staff-access
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - eq:
+          - row: user_id
+          - user: user_id
+        - eq:
+          - row: kind
+          - types_limited
+      select: user_id
+  21e5bfb2-2a9f-53b1-ba63-f5ee2313eeb9:
+    id: 21e5bfb2-2a9f-53b1-ba63-f5ee2313eeb9
+    name: docs_staff_types
+    description: Record types a limited provider staff member may see.
+    type: list
+    query:
+      table: docs-staff-access
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - eq:
+          - row: user_id
+          - user: user_id
+        - eq:
+          - row: kind
+          - type
+      select: value
+  95480532-bc99-5790-bd64-e744694f8401:
+    id: 95480532-bc99-5790-bd64-e744694f8401
+    name: docs_staff_orgs_limited
+    description: Contains the caller when their organizations are limited (provider staff).
+    type: list
+    query:
+      table: docs-staff-access
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - eq:
+          - row: user_id
+          - user: user_id
+        - eq:
+          - row: kind
+          - orgs_limited
+      select: user_id
+  201e2734-8cbe-5f22-81a0-93313d0f4631:
+    id: 201e2734-8cbe-5f22-81a0-93313d0f4631
+    name: docs_staff_orgs
+    description: Organizations a limited provider staff member may see.
+    type: list
+    query:
+      table: docs-staff-access
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - eq:
+          - row: user_id
+          - user: user_id
+        - eq:
+          - row: kind
+          - org
+      select: value
+  5e268e4c-14b0-5880-a067-e3891c38414f:
+    id: 5e268e4c-14b0-5880-a067-e3891c38414f
+    name: docs_staff_limited
+    description: Contains the caller when any staff limit applies.
+    type: list
+    query:
+      table: docs-staff-access
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - eq:
+          - row: user_id
+          - user: user_id
+        - or:
+          - eq:
+            - row: kind
+            - types_limited
+          - eq:
+            - row: kind
+            - orgs_limited
+      select: user_id
+  6d5d614f-13f2-5abd-8d0a-247a2881d41b:
+    id: 6d5d614f-13f2-5abd-8d0a-247a2881d41b
+    name: docs_staff_file_paths
+    description: Managed-file prefixes a limited provider staff member may reach.
+    type: list
+    query:
+      table: docs-staff-access
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - eq:
+          - row: user_id
+          - user: user_id
+        - eq:
+          - row: kind
+          - path
+      select: value
+  961bc46a-9b2c-4890-894e-2a594a79333f:
+    id: 961bc46a-9b2c-4890-894e-2a594a79333f
+    name: docs_completed_upgrades
+    description: Verified data versions available to the Docs app.
+    type: list
+    query:
+      table: docs-upgrades
+      where:
+        eq:
+        - row: state
+        - complete
+      select: upgrade
+  38db2686-6178-4d29-a7d5-4e24f36e259f:
+    id: 38db2686-6178-4d29-a7d5-4e24f36e259f
+    name: docs_legacy_itglue_file_paths
+    description: Pre-upgrade asset paths included in all-asset grants.
+    type: list
+    query:
+      table: docs-type-grants
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - or:
+          - eq:
+            - row: principal_kind
+            - organization
+          - and:
+            - eq:
+              - row: principal_kind
+              - user
+            - eq:
+              - row: principal_id
+              - user: user_id
+        - eq:
+          - row: type_key
+          - flexible-assets:*
+      select: legacy_itglue_prefix
+  15c28628-44bb-4391-b929-9c644a030337:
+    id: 15c28628-44bb-4391-b929-9c644a030337
+    name: docs_legacy_bifrost_file_paths
+    description: Pre-upgrade asset paths included in all-asset grants.
+    type: list
+    query:
+      table: docs-type-grants
+      where:
+        and:
+        - eq:
+          - row: organization_id
+          - user: organization_id
+        - or:
+          - eq:
+            - row: principal_kind
+            - organization
+          - and:
+            - eq:
+              - row: principal_kind
+              - user
+            - eq:
+              - row: principal_id
+              - user: user_id
+        - eq:
+          - row: type_key
+          - flexible-assets:*
+      select: legacy_bifrost_prefix

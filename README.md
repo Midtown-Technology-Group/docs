@@ -1,113 +1,202 @@
 # Bifrost Docs
 
-Bifrost Docs is an installable Bifrost Solution for organization-scoped operational
-documentation. It provides native document authoring, folders, attachments,
-configuration records, safe search, audit history, and an optional IT Glue migration
-connector.
+Bifrost Docs is an installable [Bifrost](https://github.com/gobifrost/bifrost) Solution for
+multi-tenant IT documentation. It is built for managed service providers: one provider
+organization documents many customer organizations, and customers can optionally be given
+scoped, read-only or editor access to their own records.
 
-Native documentation works without IT Glue. Installers configure only the roles and
-the Bifrost platform resources needed for their organization. IT Glue is an optional
-one-way migration source for teams that have an existing IT Glue account.
+It can stand alone, or replace IT Glue through a resumable, API-based migration that keeps
+syncing until you cut over.
+
+## What is included
+
+- **Documents.** A wiki with nested folders, an outline, a rich editor, inline images,
+  attachments and related items. SOPs support checklists, callouts, highlights, text colors,
+  four heading levels and embedded YouTube and Microsoft Stream videos. Expand Document
+  details to record a version label, owner, last review date and next review date. The
+  owner is a person or team name and does not grant access. Publishing and archiving
+  control status. Saving an edit leaves the version label and review dates as entered. Use Insert video
+  for a player or Set link for an ordinary link. Drafts are created by people or the agent. Restricted
+  documents and folders are visible only to Docs Administrators.
+- **Document navigation.** Use a page’s menu to add it to Favorites. Readers can use
+  the star beside a page. Favorites stay in this browser for the signed-in person and
+  organization. Recently viewed lists up to five other accessible pages from the recent
+  history, excluding favorites. Docs administrators can choose **Change folder icon**
+  in the folder menu. **Auto** suggests an icon for familiar top-level folder names.
+  Choose **Folder** for a plain folder. Saved icons are shared across the organization.
+- **Passwords.** Usernames, URLs, notes and password values are stored encrypted, as are
+  one-time-password seeds. People reveal or copy a value, or the current TOTP code, through an
+  audited workflow. The list offers inline copy-username, copy-password, copy-code and
+  open-URL actions. The clipboard clears after 30 seconds.
+- **Configurations, locations, domains and SSL certificates.** These include configuration
+  types and statuses, network interfaces, and expiry tracking.
+- **Live domain and certificate checks.** A daily job, plus a "Check now" button, checks TLS,
+  registration (RDAP), DNS snapshots and change history, and website reachability. Results
+  feed a health board and an organization home-page tile.
+- **Assets.** Provider administrators define types once in Settings → Asset
+  types. Start blank, use a Firewall or Network switch template, or import a
+  [JSON definition](docs/ASSET_TYPE_TEMPLATES_SCOPE.md). Each organization keeps its own records and access grants.
+- **Record sync.** A provider workflow can [sync batches of up to 100 records](docs/RECORD_UPSERT_SCOPE.md)
+  by source system and external ID. Configuration and custom asset edits keep the previous version in History.
+  The audit trail shows who changed which fields and the source of the change.
+- **Organization home pages.** Each organization has a dashboard of tiles. Other Solutions,
+  workflows and agents can publish their own tiles; see [docs/DASH_TILES.md](docs/DASH_TILES.md).
+- **Search and agents.** Catalog search works across record types. The **Bifrost
+  Documentation Agent** answers from an index of published, unrestricted documents only, and
+  writes drafts that an Editor publishes after confirming. Knowledge indexing also uses
+  the platform AI to describe screenshots in unrestricted documents, so menu paths,
+  labels and messages inside them are searchable; the
+  `Bifrost Docs: Describe pending screenshots` schedule drains that queue every 15
+  minutes (disable it to stop background descriptions). The provider-only **Bifrost Docs
+  Staff Agent** finds, reviews, edits, renames and archives records across every
+  organization in bulk (for example "standardize the names of our Microsoft 365 credentials"),
+  showing planned changes before applying them. Its edits are revisioned like any other.
+- **Exports and runbooks.** Docs Administrators, including customer administrators for
+  their own organization, can export a zip of CSVs, document HTML and attachments.
+  Password values can be included by anyone who can see them. Everyone sees the same
+  warning before an export starts. Runbooks are a single printable HTML file without
+  password values. Both are generated in the background and expire after 1–14 days.
+- **Revision history.** Every edit to a document or record keeps the previous version. Anyone
+  who can read the record can view its history, and Editors can restore a version. Password
+  history never shows old values, but restoring brings an overwritten password back.
+- **Access control and audit.** One customer default (every record type, until you narrow it),
+  per-organization overrides and per-user grants, modelled on IT Glue's asset-type permissions. Internal staff can be limited by record type
+  and organization in Settings → Staff access; Administrators are never limited. Reveals, edits, exports and access changes go to the
+  audit trail.
+- **IT Glue migration.** Resumable proof, bulk and delta runs from the IT Glue REST API,
+  including streamed attachments and images, encrypted password values, and OTP-seed import.
+  An optional switch shows "Open in IT Glue" links until cutover.
+
+## Linking records
+
+In Settings → Asset types, add a **Relationship** field and choose its target
+type. You can narrow Assets to a particular asset type. A required field needs a
+selection on the next save, including when editing an older asset. Definitions
+that reference a specific local asset type cannot be exported as portable JSON.
+
+Choose **Rich text** for formatted asset fields. In an existing text area or a
+location, domain or certificate’s Notes field, choose **Use rich text** to
+enable formatting. Choose **@ Insert record** in a document or rich text toolbar
+to search the current organization. Select a chip to preview the record and
+choose **Expand document** or **Open record** to read it in the side drawer.
+
+Record tables open the same drawer. Use the back arrow to return to the previous
+record, the new-tab icon for a separate page, or Close to return to the table.
+Selecting a document in the file tree still switches the main reader.
+
+Related items lists each referenced record once, even when it appears several
+times. Removing the last mention leaves any separately added link in place.
+Names follow the current record. Deleted or inaccessible targets appear as
+**Record unavailable**. A document supports up to 100 distinct linked records.
+
+## Access model
+
+Install the Solution globally. The provider organization's users work across every customer;
+customer users only ever see their own organization.
+
+There are three roles: `Bifrost Docs Reader`, `Bifrost Docs Editor` and `Bifrost Docs Administrator`.
+Each applies to provider and customer users alike. **[docs/ROLES.md](docs/ROLES.md) has the full matrix of
+what each role can do**, and the same table is shown in Settings → Customer access and Staff access.
+
+Bifrost creates these roles if they are missing. Assign users after installation.
+
+Customer users see the record types their organization gets (Settings → Customer access).
+Each organization follows the **customer default** unless an administrator customizes it, and
+individual people can be granted more. The default starts as every record type, including
+Passwords; narrow it before inviting customer users if that is too broad. "Reset all
+organizations" puts every organization back on the default. New organizations pick up the
+default daily (`docs_seed_access_defaults`).
+
+Enforcement happens in three places:
+
+- **Table and file policies** in `.bifrost/` protect what the browser reads and writes
+  directly. They scope by organization, record type and restriction. Customer file access is
+  limited to the storage prefixes of the record types they are granted.
+- **Workflows** run with full access, so each one checks the caller itself: organization,
+  role, provider membership for cross-organization or administrative actions, restriction
+  and type grants. The checks are centralised in `modules/docs_access.py`.
+- **The agents** never see secret values. The Documentation Agent reads only the curated
+  knowledge index. The Staff Agent's tools refuse anyone outside the provider
+  organization and apply the caller's own staff limits, restriction and Editor checks.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the security and data model.
 
 ## Install
 
-Use Bifrost CLI 1.4.2 or later against the intended Bifrost instance:
+Select the target Bifrost instance and organization, then install from Git:
 
 ```bash
-git clone https://github.com/gobifrost/docs.git
-cd docs
-bifrost solution deploy . --global
+bifrost solution install-repo https://github.com/gobifrost/bifrost-docs.git --ref main
 ```
 
-Use `--org <organization>` when the Solution should be installed for one
-organization. The install creates the Solution-owned tables, file locations,
-workflows, agent, and app described by the manifests. It does not include table
-rows, managed files, integration credentials, or customer data.
+After installing:
 
-Assign the supplied `Bifrost Docs Reader`, `Bifrost Docs Editor`, and `Bifrost Docs
-Administrator` roles before opening the app. Verify a non-administrator role after
-install: platform administrators bypass normal policy checks and do not prove the
-role configuration. Bifrost Docs requires the platform authorization behavior from
-[Bifrost #791](https://github.com/gobifrost/bifrost/issues/791), which evaluates
-both the existing row and the proposed row for updates, upserts, and batch writes.
-Every installation still needs fresh role and file-policy verification; this package
-does not claim that its roles have already been tested in your environment.
+1. Assign users to the three Docs roles.
+2. Run `docs_secrets_initialize` once, as a provider Docs Administrator or platform
+   administrator. It creates the encryption keyring used for password values and OTP seeds.
+   Back up that secret config: without it, stored secrets cannot be decrypted.
+3. Review the customer default in Settings → Customer access.
 
-## Development
+To migrate from IT Glue, follow [docs/MIGRATING_FROM_ITGLUE.md](docs/MIGRATING_FROM_ITGLUE.md).
 
-Bind the checkout to a non-production install, then use the platform-selected SDK:
+## Upgrading to 0.4
+
+Fresh installs open directly for the first Docs user. Docs seeds an editable
+Configurations asset type and the Core and Custom Assets sidebar sections once.
+In **Settings → Navigation**, a provider administrator can drag a section by
+its handle to move all its items together. Drag any item within or between
+sections, or focus its handle and use the up and down arrow keys. Select
+**Save navigation** to apply the layout. Removing a section moves its items
+to Unsectioned and leaves records and access rules intact. Deleted sections and types stay deleted.
+
+For an existing installation, finish active IT Glue imports and record syncs
+before updating. Open Docs as a provider Docs Administrator or platform
+administrator and select **Upgrade now**. Other users see a waiting screen.
+Refresh to reconnect to the running workflow. It verifies each copy, updates
+links, history and grants, and retains the private source tables for recovery.
+If verification fails, resolve the conflict and use **Retry upgrade**.
+Matching rows are reused. A conflicting row is never overwritten.
+
+Configurations and other assets share `docs-assets`, with the type in
+`flexible_asset_type_id` and field values in `traits`. The seeded type ID is
+`07c81ea7-d387-5ea2-a7e8-11e74fe59ad9`. Existing integration payloads and
+record IDs remain valid. A grant for Configurations becomes a grant for that
+type ID. An old all-custom-assets grant without Configurations becomes an
+explicit list of existing custom types. Review those grants when adding new
+types. A new all-assets grant includes every type. Explicitly restricted
+configurations now require Docs Administrator access for reads and deletes.
+
+## Develop
+
+The repository contains no instance binding or credentials. Bind it to a non-production
+install first:
 
 ```bash
-bifrost solution bind --solution <install-id>
-bifrost solution sdk update . --app bifrost-docs
+bifrost solution bind --solution <non-production-install-id>
 bifrost solution start bifrost-docs
 ```
 
-`bifrost solution start` supplies the selected instance, authentication, and
-Solution scope through its local proxy. The app never commits an instance URL or
-authentication token. The server-side Solution builder injects the API-matched web
-SDK during deployment.
-
-### Running the checks
-
-The tests need the Bifrost SDKs that match the instance you deploy to. A Bifrost
-instance serves both without authentication, so a clean machine or CI runner can
-fetch them directly. Set `BIFROST_URL` to that instance, for example
-`https://bifrost.example.com`, and run from the repository root:
+Checks that need no Bifrost instance:
 
 ```bash
-export BIFROST_URL=https://bifrost.example.com
-
-# Python tests: requirements.txt, test tooling, and the instance's `bifrost` Python SDK.
-docker run --rm -e BIFROST_URL -v "$PWD:/workspace" -w /workspace python:3.13-slim \
-  sh -lc 'pip install pytest pytest-asyncio pydantic pyyaml packaging -r requirements.txt \
-    "$BIFROST_URL/api/cli/download/bifrost-cli.tar.gz" && python -m pytest -q tests'
-
-# App tests and build (Node.js 22.12 or later).
-npm --prefix apps/bifrost-docs ci
-npm --prefix apps/bifrost-docs install --no-save "bifrost@$BIFROST_URL/api/sdk/download"
-npm --prefix apps/bifrost-docs test
-npm --prefix apps/bifrost-docs run build
+python3 -m pytest
+cd apps/bifrost-docs && npm install && npx vitest run && npx tsc --noEmit -p . && npm run build
 ```
 
-The second `npm` command adds the instance's web SDK to `node_modules` only, as
-`bifrost solution sdk update` does: `--no-save` keeps it out of `package.json` and
-`package-lock.json`, while the lockfile still pins every other package. In a bound
-checkout, `bifrost solution sdk update . --app bifrost-docs` installs the SDK for
-you. Never commit the SDK dependency; the portability test rejects it.
+To deploy, bump `version` in `bifrost.solution.yaml`, then run `bifrost solution deploy`.
 
-## Optional IT Glue migration
+| Path | Purpose |
+| --- | --- |
+| `apps/bifrost-docs` | React app (Bifrost design system) |
+| `functions` | Workflows and agent tools; the server-side authorization boundary |
+| `modules` | Shared logic: access checks, IT Glue client, migration, secrets, site checks, tiles |
+| `.bifrost` | Tables, policies, claims, workflows, schedules, agent and connection manifests |
+| `tests` | Python tests for workflows and modules |
 
-The `IT Glue` connection in `.bifrost/connections.yaml` is optional. To migrate
-existing records, a Docs Administrator configures its API key as an Integration
-secret and maps each Bifrost organization to its IT Glue organization ID. The
-migration is API-first, resumable, and one-way: it never downloads an account ZIP,
-does not create organizations from names, and never migrates password or TOTP values.
+## Security
 
-Mapped source records preserve local edits until the source changes. Native Bifrost
-records are not overwritten by the migration. Review the migration and rollback
-checklist in [docs/CUTOVER_RUNBOOK.md](docs/CUTOVER_RUNBOOK.md) before a production
-cutover.
+Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
 
-## Optional AI profile
+## License
 
-The Documentation Agent is included without a model selection. If your platform
-requires an AI profile or model assignment, configure it after installation according
-to your Bifrost instance policy. The agent searches only documentation data that the
-caller is authorized to access and excludes passwords, TOTP secrets, integration
-credentials, signed URLs, and protected ciphertext from its context.
-
-Knowledge indexing also uses the platform AI to describe screenshots in
-unrestricted documents, so their menu paths, labels, and messages are searchable.
-The default AI profile must accept image input. The included
-`Bifrost Docs: Describe pending screenshots` schedule runs every 15 minutes and
-describes at most 40 queued images per run; disable that event source to stop
-background descriptions. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
-eligibility and credential rules.
-
-## Security and support
-
-Read [SECURITY.md](SECURITY.md) before reporting a vulnerability. Use the public
-project URL `https://github.com/gobifrost/docs` for issue tracking and releases.
-
-This project is licensed under the [MIT License](LICENSE).
+[MIT](LICENSE)

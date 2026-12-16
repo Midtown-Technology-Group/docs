@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { tables } from "bifrost";
+import { tables } from "@/lib/data";
 import { catalogEntry, isCatalogKind, type CatalogKind } from "@/lib/catalog";
 import { type DocsOrganization, useDocsOrganizations } from "./useDocsOrganizations";
 
@@ -7,7 +7,7 @@ export type RecentRecord = { id: string; kind: string; name: string; organizatio
 
 const LEGACY_STORAGE_KEY = "bifrost-docs-recent";
 const STORAGE_PREFIX = "bifrost-docs-recent:";
-const STORAGE_EVENT = "bifrost-docs-recent-updated";
+export const RECENT_RECORDS_EVENT = "bifrost-docs-recent-updated";
 const MAX_ITEMS = 10;
 const EMPTY_ORGANIZATIONS: DocsOrganization[] = [];
 type ResolvableRecentRecord = RecentRecord & { kind: CatalogKind };
@@ -57,7 +57,7 @@ export function trackRecentRecord(viewerId: string | null | undefined, record: O
       ...readStored(viewerId).filter((item) => !(item.id === record.id && item.kind === record.kind && item.organizationId === record.organizationId)),
     ].slice(0, MAX_ITEMS);
     window.localStorage.setItem(storageKey(viewerId), JSON.stringify(next));
-    window.dispatchEvent(new CustomEvent(STORAGE_EVENT, { detail: viewerId }));
+    window.dispatchEvent(new CustomEvent(RECENT_RECORDS_EVENT, { detail: viewerId }));
   } catch {
     /* persistence is best-effort */
   }
@@ -85,8 +85,8 @@ export function useRecentRecords() {
       const detail = event instanceof CustomEvent ? event.detail : undefined;
       if (detail === viewerId) setRevision((value) => value + 1);
     };
-    window.addEventListener(STORAGE_EVENT, onStorage);
-    return () => window.removeEventListener(STORAGE_EVENT, onStorage);
+    window.addEventListener(RECENT_RECORDS_EVENT, onStorage);
+    return () => window.removeEventListener(RECENT_RECORDS_EVENT, onStorage);
   }, [viewerId]);
 
   useEffect(() => {
@@ -110,7 +110,8 @@ export function useRecentRecords() {
       }
       try {
         if (!belongsToScope(item, organizationId)) return null;
-        const document = await tables.get(catalogEntry(item.kind).table, item.id, item.organizationId);
+        const entry = catalogEntry(item.kind);
+        const document = await tables.get(entry.table, item.id, item.organizationId);
         if (!document || !current() || document.data?.organization_id !== item.organizationId) return null;
         const name = typeof document.data?.name === "string" && document.data.name.trim() ? document.data.name : null;
         return name ? { ...item, name } : null;

@@ -31,7 +31,8 @@ export async function queryAllPages(
   const seen = new Set<string>();
   let offset = 0;
   while (current(options)) {
-    const result = await query(table, { ...queryOptions, limit: pageSize, offset });
+    // Only the first page needs the total; later pages skip the server's count query.
+    const result = await query(table, { ...queryOptions, limit: pageSize, offset, ...(offset > 0 ? { skip_count: true } : {}) });
     if (!current(options)) return null;
     if (typeof result.table_id === "string") options.onTableResolved?.(result.table_id);
     const page = Array.isArray(result.documents) ? result.documents : [];
@@ -49,8 +50,8 @@ export async function queryAllPages(
   return null;
 }
 
-/** Keep count fan-out bounded even for a provider's complete asset-type directory. */
-const COUNT_QUERY_CONCURRENCY = 4;
+/** The instance serves HTTP/2, so counts go out together; the cap only guards runaway target lists. */
+const COUNT_QUERY_CONCURRENCY = 32;
 export type TableCountOptions = Pick<PageQueryOptions, "isCurrent">;
 type CountEntry = { key: string; total: number; tableId: string | null };
 

@@ -4,8 +4,21 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 
-const scope = vi.hoisted(() => ({ organizationId: "" }));
+const scope = vi.hoisted(() => ({ organizationId: "", viewerId: "viewer-1" as string | null }));
+const indexRequests = vi.hoisted(() => [] as Array<{ organizationId: string; viewerId?: string | null }>);
 vi.mock("./layout/useDocsOrganizations", () => ({ useDocsOrganizations: () => scope }));
+vi.mock("./wiki/documentIndex", async () => {
+  const { createContext, createElement, useContext } = await import("react");
+  const Context = createContext<unknown>(null);
+  return {
+    useDocumentIndex: (organizationId: string, viewerId?: string | null) => {
+      indexRequests.push({ organizationId, viewerId });
+      return { organizationId, folders: [], documents: [], loading: false, error: "", loaded: Boolean(organizationId), reload: async () => {} };
+    },
+    DocumentIndexProvider: ({ value, children }: { value: unknown; children: React.ReactNode }) => createElement(Context.Provider, { value }, children),
+    useDocumentIndexContext: () => useContext(Context),
+  };
+});
 vi.mock("./DocumentSidebar", () => ({ DocumentSidebar: ({ onSelect, onNavigate }: { onSelect: (id: string | null) => void; onNavigate?: () => void }) => <nav aria-label="Document folders"><button onClick={() => onSelect("folder-1")}>Runbooks</button><button onClick={onNavigate}>Current document</button></nav> }));
 import { DocumentWorkspace } from "./DocumentWorkspace";
 
@@ -32,7 +45,7 @@ beforeEach(() => {
     removeEventListener: (_: string, listener: () => void) => mediaListeners.delete(listener),
   }));
 });
-afterEach(() => { cleanup(); scope.organizationId = ""; localStorage.clear(); window.matchMedia = originalMedia; Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth }); });
+afterEach(() => { cleanup(); scope.organizationId = ""; indexRequests.length = 0; localStorage.clear(); window.matchMedia = originalMedia; Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth }); });
 
 describe("document workspace", () => {
   it("preserves an unsaved draft when verified organization navigation becomes available", () => {
@@ -42,6 +55,19 @@ describe("document workspace", () => {
     view.rerender(workspace());
     expect(screen.getByRole("navigation", { name: "Document folders" })).toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue("Unsaved runbook");
+  });
+
+  it("loads the document index only for an enabled, selected organization and shares it with the content", async () => {
+    const { useDocumentIndexContext } = await import("./wiki/documentIndex");
+    function IndexProbe() { const index = useDocumentIndexContext() as { organizationId: string } | null; return <output aria-label="Index scope">{index?.organizationId ?? "none"}</output>; }
+    scope.organizationId = "org-1";
+    const view = render(<MemoryRouter><DocumentWorkspace canWrite><IndexProbe /></DocumentWorkspace></MemoryRouter>);
+    expect(indexRequests.at(-1)).toEqual({ organizationId: "org-1", viewerId: "viewer-1" });
+    expect(screen.getByRole("status", { name: "Index scope" })).toHaveTextContent("org-1");
+
+    view.rerender(<MemoryRouter><DocumentWorkspace canWrite enabled={false}><IndexProbe /></DocumentWorkspace></MemoryRouter>);
+    expect(indexRequests.at(-1)).toEqual({ organizationId: "", viewerId: "viewer-1" });
+    expect(screen.queryByRole("navigation", { name: "Document folders" })).not.toBeInTheDocument();
   });
 
   it("resizes with the keyboard within readable bounds and retains the chosen width on return", () => {

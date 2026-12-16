@@ -1,13 +1,12 @@
 # Security policy
 
-Do not open a public issue for a suspected vulnerability or include credentials,
-customer records, protected document content, signed URLs, or integration details in
-the report.
+Please do not open a public issue for a suspected vulnerability.
 
-Report vulnerabilities privately to the Bifrost maintainers through the security
-contact published at [github.com/gobifrost/docs](https://github.com/gobifrost/docs).
-Include a minimal reproduction, affected version, impact, and any safe mitigation.
-We will acknowledge the report, assess the issue, and coordinate disclosure with the
-reporter.
+Report it privately through this repository's **Security → Report a vulnerability**
+page (GitHub private vulnerability reporting). Include the affected version
+(`version` in `bifrost.solution.yaml`), a minimal reproduction and the impact.
 
-For installation questions and non-sensitive defects, use the public issue tracker.
+Never include credentials, customer records, document content, password values,
+signed URLs or integration secrets in a report.
+
+We will acknowledge the report, assess it and coordinate disclosure with you.

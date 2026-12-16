@@ -7,6 +7,9 @@ from typing import Any
 
 from bifrost import UserError, context, tables, workflow
 
+from modules import docs_access
+from modules.docs_access import caller_is_docs_admin, is_unrestricted, require_editor, require_unrestricted_or_admin
+
 
 FOLDERS_TABLE = "docs-document-folders"
 AUDIT_TABLE = "docs-audit-events"
@@ -37,11 +40,7 @@ def _normalize_id(value: Any, name: str, *, required: bool = False) -> str | Non
 
 
 def _may_cross_organization() -> bool:
-    organization = getattr(context, "organization", None)
-    return bool(
-        getattr(context, "is_platform_admin", False)
-        or getattr(organization, "is_provider", False)
-    )
+    return docs_access.caller_is_provider(context)
 
 
 def _require_folder_organization(data: dict[str, Any]) -> str:
@@ -58,7 +57,9 @@ async def _get_folder(folder_id: str) -> tuple[str, dict[str, Any], str]:
     if row is None:
         raise UserError("Document folder not found")
     data = _data(row)
-    return normalized_id, data, _require_folder_organization(data)
+    organization_id = _require_folder_organization(data)
+    await docs_access.require_type(organization_id, "documents")
+    return normalized_id, data, organization_id
 
 
 async def _visible_organization_folders(organization_id: str) -> dict[str, dict[str, Any]]:
@@ -141,6 +142,7 @@ async def _write_audit(
             "entity_id": folder_id,
             "summary": event_type.replace(".", " "),
             "actor": str(getattr(context, "user_id", None) or "workflow"),
+            "actor_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
             "occurred_at": _now(),
             "metadata": metadata,
         },
@@ -155,6 +157,8 @@ async def _write_audit(
 async def docs_move_document_folder(folder_id: str, parent_id: str | None = None) -> dict[str, Any]:
     """Move a local folder copy without changing ownership or restriction fields."""
     normalized_folder_id, folder, organization_id = await _get_folder(folder_id)
+    await require_editor("Moving a folder")
+    await require_unrestricted_or_admin(folder, "This folder")
     normalized_parent_id = _normalize_id(parent_id, "parent_id")
     target_is_restricted = False
 
@@ -162,7 +166,7 @@ async def docs_move_document_folder(folder_id: str, parent_id: str | None = None
         _, parent, parent_organization_id = await _get_folder(normalized_parent_id)
         if parent_organization_id != organization_id:
             raise UserError("Document folder parent belongs to another organization")
-        target_is_restricted = bool(parent.get("restricted"))
+        target_is_restricted = not is_unrestricted(parent)
 
     folders = await _visible_organization_folders(organization_id)
     folders[normalized_folder_id] = folder
@@ -171,6 +175,8 @@ async def docs_move_document_folder(folder_id: str, parent_id: str | None = None
     subtree_ids = _subtree_ids(folders, normalized_folder_id)
     if normalized_parent_id in subtree_ids:
         raise UserError("A document folder cannot be moved into itself or a descendant")
+    if any(not is_unrestricted(folders[child_id]) for child_id in subtree_ids if child_id != normalized_folder_id) and not await caller_is_docs_admin():
+        raise UserError("This folder contains restricted folders; moving it requires Bifrost Docs Administrator access")
     if target_is_restricted:
         raise UserError(
             "Moving a folder into a restricted folder requires a restriction promotion workflow"

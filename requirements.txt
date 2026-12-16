@@ -1,2 +1,3 @@
 httpx>=0.27,<1
 cryptography>=50,<51
+dnspython>=2.7,<3

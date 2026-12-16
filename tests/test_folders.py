@@ -192,3 +192,17 @@ def test_move_rolls_back_prior_subtree_writes_when_a_later_write_fails(monkeypat
         ("branch", {"parent_id": "old-parent", "ancestor_ids": ["old-parent"]}),
     ]
     assert tables.inserts[0][1]["event_type"] == "document_folder.move_reverted"
+
+
+def test_editor_cannot_move_a_folder_containing_a_restricted_folder(monkeypatch, docs_roles) -> None:
+    docs_roles.members = {"role-admin": set(), "role-editor": {"user-1"}}
+    tables = _Tables({
+        "open": {"organization_id": "customer-a", "name": "Open", "parent_id": "", "restricted": False},
+        "secret": {"organization_id": "customer-a", "name": "Secret", "parent_id": "open", "restricted": True},
+        "dest": {"organization_id": "customer-a", "name": "Dest", "parent_id": "", "restricted": False},
+    })
+    _set_context(monkeypatch, org_id="customer-a")
+    monkeypatch.setattr(folders, "tables", tables)
+    with pytest.raises(folders.UserError, match="restricted folders"):
+        asyncio.run(folders.docs_move_document_folder("open", "dest"))
+    assert tables.updates == []

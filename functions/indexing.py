@@ -19,6 +19,7 @@ from typing import Any
 
 from bifrost import UserError, context, knowledge, organizations, tables, tool, workflow
 
+from modules import docs_access
 from modules.image_descriptions import (
     ImageBudget,
     ImageDescriptionOutcome,
@@ -65,11 +66,7 @@ def _caller_org_id() -> str | None:
 
 
 def _caller_may_cross_org() -> bool:
-    organization = getattr(context, "organization", None)
-    return bool(
-        getattr(context, "is_platform_admin", False)
-        or getattr(organization, "is_provider", False)
-    )
+    return docs_access.caller_is_provider(context)
 
 
 def _resolve_caller_org(organization_id: str | None) -> str:
@@ -400,6 +397,7 @@ async def docs_search_knowledge(
         raise UserError(f"limit must be between 1 and {_MAX_SEARCH_RESULTS}")
 
     org_id = _resolve_caller_org(organization_id)
+    await docs_access.require_type(org_id, "documents")
     matches = await knowledge.search(
         text,
         namespace=DOCUMENT_NAMESPACE,
