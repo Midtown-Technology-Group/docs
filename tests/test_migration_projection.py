@@ -244,10 +244,14 @@ async def test_configuration_import_reports_a_deleted_seeded_type(monkeypatch) -
     async def get(*_args, **_kwargs):
         return None
 
+    async def upsert(*_args, **_kwargs):
+        return None
+
     async def update(*args):
         updates.append(args)
 
     monkeypatch.setattr(migration.tables, "get", get)
+    monkeypatch.setattr(migration.tables, "upsert", upsert)
     monkeypatch.setattr(migration.tables, "update", update)
     result = await migration._process_resource(
         object(), "run-1", "itglue-1", "org-a", _spec("configurations"),
