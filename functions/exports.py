@@ -42,7 +42,7 @@ from modules import assets, docs_access
 from modules.document_metadata import METADATA_FIELDS
 from modules import runbook_html as rb
 from modules.docs_secrets import decrypt_with, load_keyring
-from modules.managed_files import complete_signed_upload
+from modules.managed_files import complete_signed_upload, signed_upload_headers
 
 EXPORTS_TABLE = "docs-exports"
 AUDIT_TABLE = "docs-audit-events"
@@ -778,7 +778,7 @@ async def _store_file(path: str, content: bytes, content_type: str, scope: str |
             raise UserError("Bifrost did not provide a usable upload address")
         url = urljoin(f"{base}/", url.lstrip("/"))
     async with httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=20.0)) as client:
-        response = await client.put(url, content=content, headers={"Content-Type": content_type})
+        response = await client.put(url, content=content, headers=signed_upload_headers(signed, content_type))
         response.raise_for_status()
     await complete_signed_upload(path=path, location=EXPORT_LOCATION, scope=scope, content_type=content_type,
                                  size_bytes=len(content), sha256=hashlib.sha256(content).hexdigest())

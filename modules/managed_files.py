@@ -3,11 +3,36 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import Any
 
 from bifrost.client import get_client, raise_for_status_with_detail
 from bifrost.files import _solution_query
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$", re.IGNORECASE)
+# The transport sets these from the body it actually sends.
+_TRANSPORT_HEADERS = frozenset({"content-length", "transfer-encoding", "host", "connection"})
+
+
+def signed_upload_headers(signed: Any, content_type: str) -> dict[str, str]:
+    """Return the headers a presigned PUT must send.
+
+    ``files.get_signed_url`` returns the headers its storage backend signed or
+    requires, and its contract is to send all of them. Azure Blob rejects a PUT
+    without ``x-ms-blob-type`` (``400 MissingRequiredHeader``), while S3-style
+    stores return none, so ignoring them only fails on some installs. The
+    signed ``Content-Type`` wins over the caller's because it is the one
+    the URL was issued for.
+    """
+    issued = signed.get("headers") if isinstance(signed, Mapping) else getattr(signed, "headers", None)
+    headers: dict[str, str] = {}
+    if isinstance(issued, Mapping):
+        for name, value in issued.items():
+            if isinstance(name, str) and isinstance(value, str) and name.casefold() not in _TRANSPORT_HEADERS:
+                headers[name] = value
+    if not any(name.casefold() == "content-type" for name in headers):
+        headers["Content-Type"] = content_type or "application/octet-stream"
+    return headers
 
 
 async def complete_signed_upload(

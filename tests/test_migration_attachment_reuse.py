@@ -30,3 +30,28 @@ async def test_verified_attachment_without_timestamp_reuses_only_exact_source_pr
             await migration._transfer_file(SimpleNamespace(), "org-a", "documents", "parent", source, file_kind="attachment")
     else:
         await migration._transfer_file(SimpleNamespace(), "org-a", "documents", "parent", source, file_kind="attachment")
+
+
+@pytest.mark.asyncio
+async def test_new_attachment_transfer_receives_the_signed_destination_headers(monkeypatch):
+    """Azure Blob installs sign x-ms-blob-type; the PUT fails with 400 without it."""
+    source = {"id": "attachment-2", "attributes": {
+        "download-url": "https://source.invalid/download", "attachment-file-name": "guide.pdf",
+        "attachment-content-type": "application/pdf", "attachment-file-size": 3,
+    }}
+    captured = {}
+    async def get(*args, **kwargs): return None
+    async def signed_url(*args, **kwargs):
+        return {"url": "https://account.blob.core.windows.net/c/key?sig=1",
+                "headers": {"x-ms-blob-type": "BlockBlob", "Content-Type": "application/pdf"}}
+    async def stream_to_signed_url(source_url, destination_url, **kwargs):
+        captured.update(kwargs)
+        raise RuntimeError("stop_after_put_arguments")
+    monkeypatch.setattr(migration.tables, "get", get)
+    monkeypatch.setattr(migration.files, "get_signed_url", signed_url)
+    with pytest.raises(migration.ITGlueError, match="cause=RuntimeError"):
+        await migration._transfer_file(
+            SimpleNamespace(stream_to_signed_url=stream_to_signed_url),
+            "org-a", "documents", "parent", source, file_kind="attachment",
+        )
+    assert captured["destination_headers"] == {"x-ms-blob-type": "BlockBlob", "Content-Type": "application/pdf"}

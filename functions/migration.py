@@ -18,7 +18,7 @@ from modules import assets, docs_access, record_journal
 from modules.document_metadata import METADATA_FIELDS
 from modules.docs_secrets import encrypt_with, initialize_keyring, load_keyring
 from modules.itglue_api import ITGlueClient, ITGlueError, attributes, resource_id, scrub_secrets
-from modules.managed_files import complete_signed_upload
+from modules.managed_files import complete_signed_upload, signed_upload_headers
 from modules.migration_core import (
     DEFAULT_RESOURCE_TYPES,
     shared_asset_type_id,
@@ -1986,6 +1986,7 @@ async def _transfer_file(
             client, str(source_url), str(destination_url),
             content_type=content_type, size_bytes=size_bytes,
             file_kind=file_kind, item_id=item_id,
+            destination_headers=signed_upload_headers(signed, content_type),
         )
     except ITGlueError as exc:
         if _is_legacy_content_integrity_failure(exc):
@@ -2054,11 +2055,13 @@ async def _streamed_transfer(
     size_bytes: int | None,
     file_kind: str,
     item_id: str,
+    destination_headers: Mapping[str, str] | None = None,
 ) -> tuple[int, str, bool]:
     """Call the streaming transfer with file context on failures."""
     try:
         return await client.stream_to_signed_url(
-            source_url, destination_url, content_type=content_type, size_bytes=size_bytes
+            source_url, destination_url, content_type=content_type, size_bytes=size_bytes,
+            destination_headers=destination_headers,
         )
     except ITGlueError:
         raise

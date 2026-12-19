@@ -26,7 +26,7 @@ from functions.migration import (
 )
 from modules import assets, docs_access
 from modules.itglue_api import ITGlueClient, ITGlueError, _reject_unexpected_html, attributes, scrub_secrets
-from modules.managed_files import complete_signed_upload
+from modules.managed_files import complete_signed_upload, signed_upload_headers
 from modules.migration_core import RESOURCE_SPECS, attr, safe_file_name, stable_id
 from modules.remote_zip import RemoteZipError, RemoteZipReader
 
@@ -527,7 +527,7 @@ async def _transfer_member(run_id: str, generation: str, group: dict[str, Any], 
                 chunk = await asyncio.to_thread(source.read, CHUNK_SIZE)
 
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=20), follow_redirects=False) as client:
-            response = await client.put(url, headers={"Content-Type": mime, "Content-Length": str(member.file_size)}, content=chunks())
+            response = await client.put(url, headers={**signed_upload_headers(signed, mime), "Content-Length": str(member.file_size)}, content=chunks())
             if not response.is_success or transferred != member.file_size:
                 raise UserError("Recovered file upload did not finish with the expected byte count")
             read_url = await files.get_signed_url(path, method="GET", location=location, scope=target)

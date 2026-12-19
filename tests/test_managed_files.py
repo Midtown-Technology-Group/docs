@@ -48,3 +48,25 @@ async def test_complete_signed_upload_uses_authenticated_solution_context_and_ve
             },
         )
     ]
+
+
+def test_signed_upload_headers_keep_backend_requirements_and_drop_transport_headers() -> None:
+    """Azure Blob rejects a presigned PUT without x-ms-blob-type (400 MissingRequiredHeader)."""
+    signed = {
+        "url": "https://account.blob.core.windows.net/container/path?sig=1",
+        "headers": {"x-ms-blob-type": "BlockBlob", "Content-Type": "image/png", "Content-Length": "1"},
+    }
+
+    assert managed_files.signed_upload_headers(signed, "application/octet-stream") == {
+        "x-ms-blob-type": "BlockBlob",
+        "Content-Type": "image/png",
+    }
+
+
+def test_signed_upload_headers_default_content_type_when_backend_requires_none() -> None:
+    assert managed_files.signed_upload_headers({"url": "https://s3.test/key?X-Amz-Signature=1"}, "application/pdf") == {
+        "Content-Type": "application/pdf"
+    }
+    assert managed_files.signed_upload_headers({"url": "u", "headers": None}, "") == {
+        "Content-Type": "application/octet-stream"
+    }
