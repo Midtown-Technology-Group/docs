@@ -198,6 +198,86 @@ def test_file_copy_streams_exact_bytes_without_disk(monkeypatch: Any) -> None:
     assert size_verified is True
 
 
+def test_file_copy_sends_the_signed_destination_headers(monkeypatch: Any) -> None:
+    """Azure Blob presigned PUTs require x-ms-blob-type; the transport sets the length."""
+    payload = (b"bifrost-docs-stream" * 4096) + b"tail"
+    uploaded: dict[str, Any] = {}
+    source_client_type = httpx.AsyncClient
+
+    class SourceStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for offset in range(0, len(payload), 4096):
+                yield payload[offset : offset + 4096]
+
+    def source_handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-api-key"] == "test-key"
+        return httpx.Response(
+            200,
+            headers={"Content-Length": str(len(payload))},
+            stream=SourceStream(),
+        )
+
+    class DestinationClient:
+        def __init__(self, **_: Any) -> None:
+            self.source = source_client_type(transport=httpx.MockTransport(source_handler))
+
+        async def __aenter__(self) -> "DestinationClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            await self.source.aclose()
+            return None
+
+        async def aclose(self) -> None:
+            await self.source.aclose()
+
+        def build_request(self, *args: Any, **kwargs: Any) -> httpx.Request:
+            return self.source.build_request(*args, **kwargs)
+
+        async def send(self, *args: Any, **kwargs: Any) -> httpx.Response:
+            return await self.source.send(*args, **kwargs)
+
+        async def put(
+            self,
+            url: str,
+            *,
+            headers: dict[str, str],
+            content: Any,
+        ) -> httpx.Response:
+            chunks = [chunk async for chunk in content]
+            uploaded.update(url=url, headers=headers, chunks=chunks, body=b"".join(chunks))
+            return httpx.Response(200, request=httpx.Request("PUT", url))
+
+    async def copy() -> tuple[int, str]:
+        transport = httpx.MockTransport(source_handler)
+        async with source_client_type(
+            transport=transport,
+            headers={"x-api-key": "test-key"},
+        ) as raw_client:
+            client = ITGlueClient("test-key", base_url="https://api.itglue.test", client=raw_client)
+            return await client.stream_to_signed_url(
+                "https://api.itglue.test/download/1",
+                "https://storage.test/upload/1",
+                content_type="application/pdf",
+                size_bytes=len(payload),
+                chunk_size=8192,
+                destination_headers={"x-ms-blob-type": "BlockBlob", "Content-Type": "application/pdf", "Content-Length": "1"},
+            )
+
+    monkeypatch.setattr("modules.itglue_api.httpx.AsyncClient", DestinationClient)
+    transferred, sha256, size_verified = asyncio.run(copy())
+
+    assert transferred == len(payload)
+    assert uploaded["body"] == payload
+    assert uploaded["headers"]["Content-Length"] == str(len(payload))
+    assert uploaded["headers"]["Content-Type"] == "application/pdf"
+    assert uploaded["headers"]["x-ms-blob-type"] == "BlockBlob"
+    assert [name for name in uploaded["headers"] if name.casefold() == "content-length"] == ["Content-Length"]
+    assert len(uploaded["chunks"]) > 1
+    assert sha256 == hashlib.sha256(payload).hexdigest()
+    assert size_verified is True
+
+
 def test_file_copy_retries_undeclared_when_metadata_size_is_stale(monkeypatch: Any) -> None:
     payload = b"stale-size-body" * 1024
     puts: list[dict[str, Any]] = []

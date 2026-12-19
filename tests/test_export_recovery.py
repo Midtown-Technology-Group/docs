@@ -198,7 +198,7 @@ async def test_discard_cleans_only_owned_export_and_secret_without_deleting_reco
     assert result["status"] == "idle"
 
 
-async def transfer_fixture(monkeypatch, *, mime="application/octet-stream", corrupt=False, cancelled=False):
+async def transfer_fixture(monkeypatch, *, mime="application/octet-stream", corrupt=False, cancelled=False, signed_headers=None):
     body = b"<html>legitimate exported document</html>" if mime == "text/html" else b"source bytes" * 100
     record = {"kind": "documents", "parent_source_id": "42", "parent_id": "parent", "source_id": "7",
               "name": "file.bin", "size": len(body), "file_kind": "attachment", "restricted": False,
@@ -211,6 +211,9 @@ async def transfer_fixture(monkeypatch, *, mime="application/octet-stream", corr
     async def handler(request):
         nonlocal verified
         if request.method == "PUT":
+            for name, value in (signed_headers or {}).items():
+                if request.headers.get(name) != value:
+                    return httpx.Response(400, text="<Error><Code>MissingRequiredHeader</Code></Error>")
             uploaded.extend(await request.aread())
             return httpx.Response(200)
         verified = True
@@ -224,7 +227,8 @@ async def transfer_fixture(monkeypatch, *, mime="application/octet-stream", corr
     monkeypatch.setattr(recovery.tables, "get", AsyncMock(side_effect=get))
     writes = AsyncMock()
     monkeypatch.setattr(recovery.tables, "upsert", writes)
-    monkeypatch.setattr(recovery.files, "get_signed_url", AsyncMock(return_value={"url": "https://destination.test/file"}))
+    signed = {"url": "https://destination.test/file", **({"headers": signed_headers} if signed_headers else {})}
+    monkeypatch.setattr(recovery.files, "get_signed_url", AsyncMock(return_value=signed))
     complete = AsyncMock()
     monkeypatch.setattr(recovery, "complete_signed_upload", complete)
     async def owned(*args):
@@ -244,6 +248,15 @@ async def test_recovered_bytes_are_verified_before_registration_and_keep_canonic
     metadata = writes.call_args.args[2]
     assert metadata["sha256"] == hashlib.sha256(body).hexdigest()
     assert metadata["metadata_registered"] is True and metadata["quarantined"] is False
+
+
+@pytest.mark.asyncio
+async def test_recovered_upload_sends_the_signed_destination_headers(monkeypatch):
+    body, record, member, archive, complete, _ = await transfer_fixture(
+        monkeypatch, signed_headers={"x-ms-blob-type": "BlockBlob", "Content-Type": "application/octet-stream"}
+    )
+    assert await recovery._transfer_member("run", "g", {"target_org": "org"}, record, archive, member, b"synthetic") == (True, len(body))
+    complete.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -256,6 +256,7 @@ class ITGlueClient:
         content_type: str = "application/octet-stream",
         size_bytes: int | None = None,
         chunk_size: int = 1024 * 1024,
+        destination_headers: Mapping[str, str] | None = None,
     ) -> tuple[int, str, bool]:
         """Forward a source download to storage without buffering the file or using disk.
 
@@ -274,6 +275,7 @@ class ITGlueClient:
                     transferred, digest = await self._forward_file_response(
                         attempt.response, destination_url, content_type=content_type,
                         size_bytes=size_bytes, chunk_size=chunk_size,
+                        destination_headers=destination_headers,
                     )
                     return transferred, digest, size_bytes is None or transferred == size_bytes
                 except (httpx.LocalProtocolError, httpcore.LocalProtocolError, h11.LocalProtocolError, SizeMismatchError) as first_exc:
@@ -294,6 +296,7 @@ class ITGlueClient:
                         transferred, digest = await self._forward_file_response(
                             second.response, destination_url, content_type=content_type,
                             size_bytes=measured, chunk_size=chunk_size,
+                            destination_headers=destination_headers,
                         )
                     except (httpx.LocalProtocolError, httpcore.LocalProtocolError, h11.LocalProtocolError, SizeMismatchError) as second_exc:
                         raise ITGlueError(
@@ -418,6 +421,7 @@ class ITGlueClient:
         content_type: str,
         size_bytes: int | None,
         chunk_size: int,
+        destination_headers: Mapping[str, str] | None = None,
     ) -> tuple[int, str]:
         digest = hashlib.sha256()
         transferred = 0
@@ -446,7 +450,12 @@ class ITGlueClient:
                 transferred += len(chunk)
                 yield chunk
 
-        headers = {"Content-Type": content_type or "application/octet-stream"}
+        headers = {
+            name: value for name, value in (destination_headers or {}).items()
+            if name.casefold() != "content-length"
+        }
+        if not any(name.casefold() == "content-type" for name in headers):
+            headers["Content-Type"] = content_type or "application/octet-stream"
         actual_size = size_bytes
         if actual_size is None and source.headers.get("Content-Encoding", "identity").lower() == "identity":
             actual_size = _as_int(source.headers.get("Content-Length"))
