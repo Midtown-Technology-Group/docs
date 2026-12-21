@@ -337,7 +337,11 @@ async def docs_credential_bindings_attach(batch: str, provenance: dict[str, Any]
             await tables.update(cb.BINDINGS_TABLE, binding.binding_id, {"state": cb.ACTIVE})
     # Commit gate: re-read and validate the final set, then scope and time, right before the receipt write.
     await _final_gate(parsed, evidence)
-    await tables.update(cb.BATCHES_TABLE, parsed.batch_id, {"status": cb.BATCH_APPLIED, "applied_at": _now().isoformat()})
+    # The gate's scope reads await; re-check the window with nothing awaited before the receipt write.
+    applied_at = _now()
+    if not evidence.issued_at <= applied_at < evidence.expires_at:
+        raise UserError("Credential binding provenance is outside its validity window")
+    await tables.update(cb.BATCHES_TABLE, parsed.batch_id, {"status": cb.BATCH_APPLIED, "applied_at": applied_at.isoformat()})
     return {"batch_id": parsed.batch_id, "status": "applied", "attached": len(new_bindings), "unchanged": unchanged}
 
 

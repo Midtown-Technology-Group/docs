@@ -523,6 +523,26 @@ async def test_the_commit_gate_rechecks_the_final_set_scope_and_time(event, worl
 
 
 @pytest.mark.asyncio
+async def test_expiry_during_the_final_scope_reads_blocks_the_receipt(world, trust, display, monkeypatch) -> None:
+    text = _batch()
+    proof = _evidence(text)
+    original = fn._active_organization
+
+    async def active_then_expire(organization_id):
+        result = await original(organization_id)
+        row = world.tables.rows.get(cb.BINDINGS_TABLE, {}).get(BINDING, {})
+        if row.get("state") == cb.ACTIVE and world.tables.rows[cb.BATCHES_TABLE][BATCH]["status"] == "applying":
+            monkeypatch.setattr(fn, "_now", lambda: proof.expires_at)
+        return result
+
+    monkeypatch.setattr(fn, "_active_organization", active_then_expire)
+    with pytest.raises(fn.UserError, match="validity window"):
+        await fn.docs_credential_bindings_attach(text, proof)
+    assert world.tables.rows[cb.BATCHES_TABLE][BATCH]["status"] == "applying"
+    assert (await _shown())["credentials"] == 0
+
+
+@pytest.mark.asyncio
 async def test_the_commit_gate_rejects_a_row_that_fell_back_to_pending(world, trust, display, monkeypatch) -> None:
     text = _batch([_binding(), _binding(binding_id=BINDING_2)])
     update = world.tables.update
