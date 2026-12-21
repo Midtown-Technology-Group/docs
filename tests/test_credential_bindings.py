@@ -448,10 +448,113 @@ async def test_inconsistent_own_batch_rows_are_rejected(world, trust) -> None:
     world.tables.rows[cb.BINDINGS_TABLE][BINDING]["state"] = "pending"
     with pytest.raises(Exception, match="still pending in an applied batch"):
         await fn.docs_credential_bindings_attach(text, _evidence(text))
+    world.tables.rows[cb.BATCHES_TABLE].clear()
     world.tables.rows[cb.BINDINGS_TABLE][BINDING]["state"] = "active"
-    world.tables.rows[cb.BATCHES_TABLE][BATCH]["status"] = "applying"
-    with pytest.raises(Exception, match="active before its batch was applied"):
+    with pytest.raises(Exception, match="without its batch receipt"):
         await fn.docs_credential_bindings_attach(text, _evidence(text))
+
+
+_BOUNDARIES = ["after_receipt", "after_first_insert", "after_second_insert",
+               "after_first_activation", "after_last_activation", "after_commit"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("point", _BOUNDARIES)
+async def test_every_interruption_boundary_is_hidden_and_resumable(point, world, trust, display, monkeypatch) -> None:
+    text = _batch([_binding(), _binding(binding_id=BINDING_2)])
+    proof = _evidence(text)
+    insert, update = world.tables.insert, world.tables.update
+
+    def stop(name):
+        if name == point:
+            raise RuntimeError("synthetic interruption")
+
+    async def add(table, data, id=None, **kw):
+        await insert(table, data, id=id, **kw)
+        stop("after_receipt" if table == cb.BATCHES_TABLE
+             else "after_first_insert" if id == BINDING else "after_second_insert")
+
+    async def change(table, row_id, data, **kw):
+        await update(table, row_id, data, **kw)
+        stop("after_commit" if table == cb.BATCHES_TABLE
+             else "after_first_activation" if row_id == BINDING else "after_last_activation")
+
+    with monkeypatch.context() as m:
+        m.setattr(world.tables, "insert", add)
+        m.setattr(world.tables, "update", change)
+        with pytest.raises(RuntimeError, match="synthetic interruption"):
+            await fn.docs_credential_bindings_attach(text, proof)
+    committed = point == "after_commit"  # the final response was lost
+    assert (await _shown())["credentials"] == (2 if committed else 0)
+
+    result = await fn.docs_credential_bindings_attach(text, proof)
+    assert result["status"] == ("already_applied" if committed else "applied")
+    assert await _shown() == {"credentials": 2, "suppressed": 0}
+    assert set(world.tables.rows[cb.BINDINGS_TABLE]) == {BINDING, BINDING_2}
+    assert world.tables.rows[cb.BATCHES_TABLE][BATCH]["status"] == "applied"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event", ["missing", "withdrawn", "mapping_clock", "expiry", "target_archived"])
+async def test_the_commit_gate_rechecks_the_final_set_scope_and_time(event, world, trust, display, monkeypatch) -> None:
+    text = _batch([_binding(), _binding(binding_id=BINDING_2)])
+    proof = _evidence(text)
+    update = world.tables.update
+
+    async def update_and_change(table, row_id, data, **kw):
+        await update(table, row_id, data, **kw)
+        if table == cb.BINDINGS_TABLE and row_id == BINDING:
+            if event == "missing":
+                del world.tables.rows[cb.BINDINGS_TABLE][BINDING_2]
+            if event == "withdrawn":
+                world.tables.rows[cb.BINDINGS_TABLE][BINDING_2]["state"] = cb.WITHDRAWN
+            if event == "mapping_clock":
+                world.mapping["updated_at"] = MAPPING_AT + timedelta(minutes=2)
+            if event == "expiry":
+                monkeypatch.setattr(fn, "_now", lambda: proof.expires_at)
+            if event == "target_archived":
+                world.tables.rows["docs-assets"][ASSET]["archived"] = True
+
+    monkeypatch.setattr(world.tables, "update", update_and_change)
+    with pytest.raises(fn.UserError):
+        await fn.docs_credential_bindings_attach(text, proof)
+    assert world.tables.rows[cb.BATCHES_TABLE][BATCH]["status"] == "applying"
+    assert (await _shown())["credentials"] == 0
+
+
+@pytest.mark.asyncio
+async def test_the_commit_gate_rejects_a_row_that_fell_back_to_pending(world, trust, display, monkeypatch) -> None:
+    text = _batch([_binding(), _binding(binding_id=BINDING_2)])
+    update = world.tables.update
+
+    async def update_and_revert(table, row_id, data, **kw):
+        await update(table, row_id, data, **kw)
+        if table == cb.BINDINGS_TABLE and row_id == BINDING_2:
+            world.tables.rows[cb.BINDINGS_TABLE][BINDING]["state"] = cb.PENDING
+
+    monkeypatch.setattr(world.tables, "update", update_and_revert)
+    with pytest.raises(fn.UserError, match="not activated"):
+        await fn.docs_credential_bindings_attach(text, _evidence(text))
+    assert world.tables.rows[cb.BATCHES_TABLE][BATCH]["status"] == "applying"
+
+
+@pytest.mark.asyncio
+async def test_the_display_verifier_receives_each_document_binding_id(world, trust, monkeypatch) -> None:
+    text = _batch([_binding(), _binding(binding_id=BINDING_2)])
+    await fn.docs_credential_bindings_attach(text, _evidence(text))
+    # A forged body field must not stand in for the document ID.
+    world.tables.rows[cb.BINDINGS_TABLE][BINDING]["binding_id"] = BINDING_2
+    seen = []
+
+    def verify(row, current):
+        seen.append(row.get("binding_id"))
+        return row.get("binding_id") == BINDING_2
+
+    monkeypatch.setattr(cb, "verify_display_continuity", verify)
+    counts = await _shown()
+    assert sorted(seen) == sorted([BINDING, BINDING_2])
+    assert counts == {"credentials": 1, "suppressed": 1}
+    assert set(counts) == {"credentials", "suppressed"}
 
 
 @pytest.mark.asyncio
@@ -573,8 +676,9 @@ async def test_source_deletion_tombstones_bindings_and_recreation_does_not_reviv
     lambda w: w.tables.rows["docs-source-map"][MAP_ROW].update(migrated_at="2026-03-03T00:00:00Z"),
     lambda w: w.tables.rows["docs-source-map"][MAP_ROW].update(source_id="2000099"),
     lambda w: w.tables.rows[cb.BATCHES_TABLE].clear(),                              # no receipt
+    lambda w: w.orgs.__setitem__(ORG, False),                                       # organization deactivated
 ], ids=["remapped", "remap-restored", "unreadable", "archived", "changed-migrated-at", "changed-source-id",
-        "no-receipt"])
+        "no-receipt", "inactive-org"])
 async def test_placeholders_are_suppressed_on_any_uncertainty(world, trust, display, mutate) -> None:
     text = _batch()
     await fn.docs_credential_bindings_attach(text, _evidence(text))

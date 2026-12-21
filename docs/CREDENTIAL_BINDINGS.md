@@ -77,10 +77,19 @@ Writes happen in this order:
 2. New rows are inserted as `pending`. These are inserts, never upserts.
 3. Scope is rechecked.
 4. This batch's pending rows become `active`.
-5. The receipt becomes `applied`.
+5. The commit gate re-reads the complete final set. That covers new rows and
+   no-ops. Every row must still exist, be `active`, be consistent with the
+   batch and point at a valid target.
+6. The commit gate checks scope and the validity window again, immediately
+   before the receipt write.
+7. The receipt becomes `applied`.
 
-An interrupted batch leaves pending rows that are never shown; only an exact
-retry of the same batch completes it.
+Nothing displays until step 7. An interruption at any step leaves the batch
+hidden, and an exact retry with the same proof resumes it. Rows of this batch
+that are `active` while the receipt reads `applying` are a normal staged
+state, and the retry accepts them. If the final response is lost after step
+7, the retry returns `already_applied`. A failed commit gate leaves the
+receipt at `applying`.
 
 | Case | Result |
 | --- | --- |
@@ -90,7 +99,8 @@ retry of the same batch completes it.
 | Same binding ID and tuple in a new batch, same approved scope, original row `active` in an `applied` batch | No-op; original `attached_at` kept |
 | Same tuple under a different source organization or mapping revision | Rejected |
 | Another batch's row that is `pending`, or whose batch is not `applied` | Rejected |
-| Own-batch row without a receipt, or with a state inconsistent with it | Rejected |
+| Own-batch row without a receipt, or `pending` in an `applied` batch | Rejected |
+| Own-batch row `active` while the receipt reads `applying` | Staged; an exact retry resumes it |
 | Binding ID reused for a different tuple, or withdrawn | Rejected |
 | Two binding IDs on one record | Two rows; nothing is overwritten |
 
@@ -113,9 +123,12 @@ IDs cannot be reused.
 of these hold:
 
 - it is `active` and its batch is `applied`;
+- the organization is active, for every asset kind;
 - its approved triple equals the current mapping;
 - the shared target validation passes;
-- `verify_display_continuity` returns `True`.
+- `verify_display_continuity` returns `True`. The verifier receives the row
+  with `binding_id` taken from the document ID, never from the writable row
+  body. Two bindings on one record therefore stay distinguishable.
 
 Any read failure suppresses every placeholder for the record.
 `verify_display_continuity` fails closed today, so nothing is shown.

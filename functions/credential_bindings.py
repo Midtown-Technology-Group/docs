@@ -160,11 +160,87 @@ async def _require_current_scope(evidence: cb.Provenance) -> None:
         raise UserError("The organization is not active")
 
 
+
 async def _batch_status(batch_id: str, cache: dict[str, str | None]) -> str | None:
     if batch_id not in cache:
         row = await tables.get(cb.BATCHES_TABLE, batch_id) if batch_id else None
         cache[batch_id] = str((row.data or {}).get("status") or "") if row is not None else None
     return cache[batch_id]
+
+
+def _verified(evidence: cb.Provenance, binding: cb.Binding) -> str | None:
+    return evidence.crosswalk.get(
+        binding.organization_id if binding.asset_kind == cb.ORGANIZATION_KIND else binding.asset_id
+    )
+
+
+async def _row_reason(
+    binding: cb.Binding,
+    data: dict[str, Any],
+    *,
+    batch_id: str,
+    receipt_status: str | None,
+    evidence: cb.Provenance,
+    statuses: dict[str, str | None],
+) -> str | None:
+    """Whether an existing binding row is consistent with this verified batch.
+
+    A row of this batch that is ``active`` while the receipt is still
+    ``applying`` is a normal staged state the writer itself creates; it stays
+    hidden until the receipt commits and an exact retry resumes it.
+    """
+    state = data.get("state")
+    if state == cb.WITHDRAWN:
+        return "binding ID was withdrawn and cannot be reused"
+    if state not in {cb.PENDING, cb.ACTIVE}:
+        return "binding is in an unknown state"
+    if {key: data.get(key) for key in _TUPLE} != {key: getattr(binding, key) for key in _TUPLE}:
+        return "binding ID is already attached to a different record"
+    if (data.get("source_organization_id"), data.get("mapping_id"), data.get("mapping_updated_at")) != (
+        evidence.source_organization_id, evidence.mapping_id, evidence.mapping_updated_at
+    ):
+        return "binding was verified under a different approved pair or mapping"
+    if data.get("verified_imported_at") != _verified(evidence, binding):
+        return "binding was verified against a different crosswalk snapshot"
+    if data.get("batch_id") == batch_id:
+        if receipt_status is None:
+            return "binding exists without its batch receipt"
+        if state == cb.PENDING and receipt_status == cb.BATCH_APPLIED:
+            return "binding is still pending in an applied batch"
+        return None
+    # Only a current, verified association in the same scope is a no-op;
+    # another batch's unfinished row is never adopted or published here.
+    if state != cb.ACTIVE or await _batch_status(str(data.get("batch_id") or ""), statuses) != cb.BATCH_APPLIED:
+        return "binding belongs to another batch that is not applied"
+    return None
+
+
+async def _final_gate(parsed: cb.Batch, evidence: cb.Provenance) -> None:
+    """Validate the complete final set and the scope immediately before the receipt commits."""
+    statuses: dict[str, str | None] = {parsed.batch_id: cb.BATCH_APPLYING}
+    rejections: list[str] = []
+    for index, binding in enumerate(parsed.bindings):
+        row = await tables.get(cb.BINDINGS_TABLE, binding.binding_id)
+        if row is None:
+            reason: str | None = "binding row is missing"
+        else:
+            data = dict(row.data or {})
+            reason = await _row_reason(
+                binding, data, batch_id=parsed.batch_id, receipt_status=cb.BATCH_APPLYING,
+                evidence=evidence, statuses=statuses,
+            )
+            if reason is None and data.get("state") != cb.ACTIVE:
+                reason = "binding was not activated"
+        if reason is None:
+            reason = await _target_reason(
+                binding.organization_id, binding.asset_kind, binding.asset_id,
+                evidence.source_organization_id, _verified(evidence, binding),
+            )
+        if reason:
+            rejections.append(f"binding {index}: {reason}")
+    if rejections:
+        raise UserError("Credential binding batch was not committed; it stays hidden. " + "; ".join(rejections[:20]))
+    await _require_current_scope(evidence)
 
 
 @workflow(
@@ -202,9 +278,6 @@ async def docs_credential_bindings_attach(batch: str, provenance: dict[str, Any]
     unchanged = 0
     for index, binding in enumerate(parsed.bindings):
         existing = await tables.get(cb.BINDINGS_TABLE, binding.binding_id)
-        verified = evidence.crosswalk.get(
-            binding.organization_id if binding.asset_kind == cb.ORGANIZATION_KIND else binding.asset_id
-        )
         reason: str | None = None
         if existing is None:
             if prior_status == cb.BATCH_APPLIED:
@@ -214,36 +287,16 @@ async def docs_credential_bindings_attach(batch: str, provenance: dict[str, Any]
                 new_bindings.append(binding)
         else:
             data = dict(existing.data or {})
-            own_batch = data.get("batch_id") == parsed.batch_id
-            if data.get("state") == cb.WITHDRAWN:
-                reason = "binding ID was withdrawn and cannot be reused"
-            elif data.get("state") not in {cb.PENDING, cb.ACTIVE}:
-                reason = "binding is in an unknown state"
-            elif {key: data.get(key) for key in _TUPLE} != {key: getattr(binding, key) for key in _TUPLE}:
-                reason = "binding ID is already attached to a different record"
-            elif (data.get("source_organization_id"), data.get("mapping_id"), data.get("mapping_updated_at")) != (
-                evidence.source_organization_id, evidence.mapping_id, evidence.mapping_updated_at
-            ):
-                reason = "binding was verified under a different approved pair or mapping"
-            elif data.get("verified_imported_at") != verified:
-                reason = "binding was verified against a different crosswalk snapshot"
-            elif own_batch:
-                if prior is None:
-                    reason = "binding exists without its batch receipt"
-                elif data.get("state") == cb.ACTIVE and prior_status != cb.BATCH_APPLIED:
-                    reason = "binding is active before its batch was applied"
-                elif data.get("state") == cb.PENDING and prior_status == cb.BATCH_APPLIED:
-                    reason = "binding is still pending in an applied batch"
-            elif data.get("state") != cb.ACTIVE or await _batch_status(str(data.get("batch_id") or ""), statuses) != cb.BATCH_APPLIED:
-                # Only a current, verified association in the same scope is a no-op;
-                # another batch's incomplete row is never published here.
-                reason = "binding belongs to another batch that is not applied"
-            else:
+            reason = await _row_reason(
+                binding, data, batch_id=parsed.batch_id, receipt_status=prior_status,
+                evidence=evidence, statuses=statuses,
+            )
+            if reason is None and data.get("batch_id") != parsed.batch_id:
                 unchanged += 1
         if reason is None:
             reason = await _target_reason(
                 binding.organization_id, binding.asset_kind, binding.asset_id,
-                evidence.source_organization_id, verified,
+                evidence.source_organization_id, _verified(evidence, binding),
             )
         if reason:
             rejections.append(f"binding {index}: {reason}")
@@ -269,21 +322,21 @@ async def docs_credential_bindings_attach(batch: str, provenance: dict[str, Any]
             "source_organization_id": evidence.source_organization_id,
             "mapping_id": evidence.mapping_id,
             "mapping_updated_at": evidence.mapping_updated_at,
-            "verified_imported_at": evidence.crosswalk.get(
-                binding.organization_id if binding.asset_kind == cb.ORGANIZATION_KIND else binding.asset_id
-            ),
+            "verified_imported_at": _verified(evidence, binding),
             "batch_id": parsed.batch_id,
             "state": cb.PENDING,
             "attached_at": received_at,
         }, id=binding.binding_id)
 
-    # Recheck scope before commit; rows stay pending (never shown) if this fails.
+    # Rows are staged: nothing displays until the receipt reads ``applied``.
     await _require_current_scope(evidence)
     for binding in parsed.bindings:
         row = await tables.get(cb.BINDINGS_TABLE, binding.binding_id)
         data = dict(getattr(row, "data", None) or {})
         if data.get("batch_id") == parsed.batch_id and data.get("state") == cb.PENDING:
             await tables.update(cb.BINDINGS_TABLE, binding.binding_id, {"state": cb.ACTIVE})
+    # Commit gate: re-read and validate the final set, then scope and time, right before the receipt write.
+    await _final_gate(parsed, evidence)
     await tables.update(cb.BATCHES_TABLE, parsed.batch_id, {"status": cb.BATCH_APPLIED, "applied_at": _now().isoformat()})
     return {"batch_id": parsed.batch_id, "status": "applied", "attached": len(new_bindings), "unchanged": unchanged}
 
@@ -303,18 +356,23 @@ async def docs_credential_placeholders(organization_id: str, asset_kind: str, as
             where={"organization_id": organization_id, "asset_kind": asset_kind, "asset_id": asset_id, "state": state},
             limit=1000,
         )
-        rows.extend(dict(row.data or {}) for row in page.documents or [])
+        # The binding ID is the document ID, never a value from the writable row body.
+        rows.extend({**dict(row.data or {}), "binding_id": str(row.id)} for row in page.documents or [])
     if not rows:
         return {"credentials": 0, "suppressed": 0}
     shown = 0
     statuses: dict[str, str | None] = {}
     try:
         mapping = await _current_mapping(organization_id)
+        if mapping is None or not await _active_organization(organization_id):
+            return {"credentials": 0, "suppressed": len(rows)}
+        current = {"source_organization_id": mapping.source_organization_id, "mapping_id": mapping.mapping_id,
+                   "mapping_updated_at": mapping.mapping_updated_at}
         for row in rows:
-            if row.get("state") != cb.ACTIVE or mapping is None:
+            if row.get("state") != cb.ACTIVE:
                 continue
             if await _batch_status(str(row.get("batch_id") or ""), statuses) != cb.BATCH_APPLIED:
-                continue  # pending, interrupted or a row without a receipt
+                continue  # staged, interrupted or a row without a receipt
             if (row.get("source_organization_id"), row.get("mapping_id"), row.get("mapping_updated_at")) != (
                 mapping.source_organization_id, mapping.mapping_id, mapping.mapping_updated_at
             ):
@@ -322,9 +380,7 @@ async def docs_credential_placeholders(organization_id: str, asset_kind: str, as
             if await _target_reason(organization_id, asset_kind, asset_id,
                                     mapping.source_organization_id, row.get("verified_imported_at")):
                 continue
-            current = {"source_organization_id": mapping.source_organization_id, "mapping_id": mapping.mapping_id,
-                       "mapping_updated_at": mapping.mapping_updated_at}
-            if cb.verify_display_continuity(row, current) is True:
+            if cb.verify_display_continuity(dict(row), dict(current)) is True:
                 shown += 1
     except Exception:
         # Suppress on uncertainty: anything unreadable shows nothing.
