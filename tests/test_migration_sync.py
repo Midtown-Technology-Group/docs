@@ -803,7 +803,7 @@ async def test_source_delete_removes_only_itglue_owned_incoming_relationships(mo
         raise AssertionError((table, row_id))
 
     async def query(table, *, where, limit):
-        if table == migration.ATTACHMENTS_TABLE:
+        if table in {migration.ATTACHMENTS_TABLE, "docs-credential-bindings"}:
             return SimpleNamespace(documents=[])
         assert table == migration.RELATIONSHIPS_TABLE
         if where.get("source_destination_id") == destination_id:

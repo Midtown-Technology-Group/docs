@@ -2796,3 +2796,85 @@ tables:
           - call: has_role
             args:
             - Bifrost Docs Administrator
+  36a069c9-224d-4708-b0a5-92f01ce1be10:
+    id: 36a069c9-224d-4708-b0a5-92f01ce1be10
+    name: docs-credential-bindings
+    description: "Opaque Bifrost Vault credential bindings on imported records, without values, logins or locators."
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: asset_kind
+        type: string
+      - name: asset_id
+        type: string
+      - name: purpose
+        type: string
+      - name: source_organization_id
+        type: string
+      - name: mapping_id
+        type: string
+      - name: mapping_updated_at
+        type: string
+      - name: verified_imported_at
+        type: string
+      - name: batch_id
+        type: string
+      - name: state
+        type: string
+      - name: attached_at
+        type: datetime
+      - name: withdrawn_at
+        type: datetime
+      - name: withdrawn_reason
+        type: string
+    policies:
+    - name: docs_credential_binding_admin
+      description: Only platform administrators or provider Docs administrators read or change credential bindings. Rows are never deleted.
+      actions:
+      - read
+      - create
+      - update
+      when:
+        or:
+        - user: is_platform_admin
+        - and:
+          - user: is_provider_org
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator
+  b6ca7238-6608-46c3-a5d6-f5de7288a4cf:
+    id: b6ca7238-6608-46c3-a5d6-f5de7288a4cf
+    name: docs-credential-binding-batches
+    description: "Received Bifrost Vault binding batches, with digest and apply state for replay protection."
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: source_organization_id
+        type: string
+      - name: digest
+        type: string
+      - name: binding_count
+        type: int
+      - name: status
+        type: string
+      - name: received_at
+        type: datetime
+      - name: applied_at
+        type: datetime
+    policies:
+    - name: docs_credential_binding_admin
+      description: Only platform administrators or provider Docs administrators read or change credential bindings. Rows are never deleted.
+      actions:
+      - read
+      - create
+      - update
+      when:
+        or:
+        - user: is_platform_admin
+        - and:
+          - user: is_provider_org
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator

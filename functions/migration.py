@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlparse
 
 from bifrost import UserError, context, files, integrations, organizations, tables, tool, workflow, workflows
 
-from modules import assets, docs_access, record_journal
+from modules import assets, credential_bindings, docs_access, record_journal
 from modules.document_metadata import METADATA_FIELDS
 from modules.docs_secrets import encrypt_with, initialize_keyring, load_keyring
 from modules.itglue_api import ITGlueClient, ITGlueError, attributes, resource_id, scrub_secrets
@@ -2963,6 +2963,11 @@ async def _delete_owned_resource(
         data, target_org_id, source_id, spec=spec
     ):
         raise UserError("Refusing to delete a destination record not owned by this IT Glue source")
+    if spec.name in credential_bindings.ASSET_KINDS:
+        # Suppress first: a failure later in the delete leaves no live association.
+        await credential_bindings.withdraw_asset_bindings(
+            target_org_id, spec.name, destination_id, "source_deleted"
+        )
     while True:
         children = await tables.query(
             ATTACHMENTS_TABLE,
