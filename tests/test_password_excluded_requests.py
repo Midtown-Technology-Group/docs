@@ -64,27 +64,32 @@ async def test_flexible_asset_detail_keeps_passwords_when_the_run_selects_them()
 @pytest.mark.asyncio
 async def test_processing_forwards_the_run_password_selection_to_detail_requests(monkeypatch) -> None:
     seen: list[bool] = []
-
-    class Stop(Exception):
-        pass
+    source = {"id": "fa-1", "attributes": {"name": "Router", "flexible-asset-type-id": "type-1", "traits": {}}}
 
     async def hydrate(*args, passwords_selected=False, **kwargs):
         seen.append(passwords_selected)
-        raise Stop
+        return source, [], []
 
-    async def get(*args, **kwargs):
+    async def get(table, row_id):
+        if table == "docs-flexible-asset-types":
+            return SimpleNamespace(data={"fields": []})
+        return None
+
+    async def no_op(*args, **kwargs):
         return None
 
     monkeypatch.setattr(migration.tables, "get", get)
+    monkeypatch.setattr(migration.tables, "upsert", no_op)
+    monkeypatch.setattr(migration.tables, "update", no_op)
     monkeypatch.setattr(migration, "_hydrate_resource", hydrate)
-    source = {"id": "fa-1", "attributes": {"name": "Router", "flexible-asset-type-id": "type-1", "traits": {}}}
+    monkeypatch.setattr(migration, "_prune_owned_children", no_op)
 
     for selected in (False, True):
-        # The stub stops processing at the detail request; the item records a failure.
-        await migration._process_resource(
+        result = await migration._process_resource(
             object(), "run-1", "1000001", "org-a", _spec("flexible_assets"), source, "bulk",
             passwords_selected=selected,
         )
+        assert result == "succeeded"
 
     assert seen == [False, True]
 
