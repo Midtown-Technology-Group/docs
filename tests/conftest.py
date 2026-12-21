@@ -106,3 +106,24 @@ def completed_asset_upgrade(request, monkeypatch):
             return SimpleNamespace(data={"state": "complete", "upgrade": assets.VERSION})
 
     monkeypatch.setattr(assets, "tables", Complete())
+
+
+@pytest.fixture(autouse=True)
+def _no_live_platform(monkeypatch):
+    """Tests never reach a real Bifrost instance, even on a machine logged in with the CLI.
+
+    An unstubbed SDK call would otherwise use the developer's stored credentials
+    and write to whichever instance they last logged in to.
+    """
+    import sys
+
+    import bifrost.client
+
+    real = bifrost.client.get_client
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("Tests must not call a live Bifrost instance; stub the SDK call.")
+
+    for name, module in list(sys.modules.items()):
+        if module is not None and getattr(module, "get_client", None) is real:
+            monkeypatch.setattr(module, "get_client", refuse)

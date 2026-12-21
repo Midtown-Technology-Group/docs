@@ -21,6 +21,7 @@ from modules.itglue_api import ITGlueClient, ITGlueError, attributes, resource_i
 from modules.managed_files import complete_signed_upload, signed_upload_headers
 from modules.migration_core import (
     DEFAULT_RESOURCE_TYPES,
+    request_include,
     shared_asset_type_id,
     RESOURCE_SPECS,
     ResourceSpec,
@@ -1119,6 +1120,7 @@ async def _hydrate_resource(
     source: dict[str, Any],
     *,
     source_org_id: str | None = None,
+    passwords_selected: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     source_id = resource_id(source)
     included: list[dict[str, Any]] = []
@@ -1135,8 +1137,9 @@ async def _hydrate_resource(
         return source, [], []
 
     params: dict[str, Any] = {}
-    if spec.include:
-        params["include"] = spec.include
+    include = request_include(spec, passwords_selected=passwords_selected)
+    if include:
+        params["include"] = include
     if spec.name == "passwords":
         # Values are encrypted before storage (modules/docs_secrets.py); they never
         # reach raw, fingerprints, logs, the index or the agent.
@@ -2377,6 +2380,8 @@ async def _process_resource(
     spec: ResourceSpec,
     source: dict[str, Any],
     mode: str,
+    *,
+    passwords_selected: bool = False,
 ) -> str:
     source_id = resource_id(source)
     destination_id = (
@@ -2452,7 +2457,8 @@ async def _process_resource(
         # Attachments and related items have their own source lifecycle. The
         # parent list watermark cannot safely suppress their reconciliation.
         hydrated, included, images = await _hydrate_resource(
-            client, spec, source, source_org_id=source_org_id
+            client, spec, source, source_org_id=source_org_id,
+            passwords_selected=passwords_selected,
         )
         reference_updates = _unchanged_folder_reference_backfill(
             spec, hydrated, target_org_id, destination_data
@@ -2504,7 +2510,8 @@ async def _process_resource(
         # the source fingerprint stored with the row. File-only
         # changes reconcile their children without clobbering local edits.
         hydrated, included, images = await _hydrate_resource(
-            client, spec, source, source_org_id=source_org_id
+            client, spec, source, source_org_id=source_org_id,
+            passwords_selected=passwords_selected,
         )
         hydrated = dict(hydrated)
         hydrated["_included"] = included
@@ -2578,7 +2585,8 @@ async def _process_resource(
             return "skipped"
         if prehydrated is None:
             hydrated, included, images = await _hydrate_resource(
-                client, spec, source, source_org_id=source_org_id
+                client, spec, source, source_org_id=source_org_id,
+                passwords_selected=passwords_selected,
             )
             hydrated = dict(hydrated)
             hydrated["_included"] = included
@@ -3098,6 +3106,7 @@ async def docs_migration_run(run_id: str) -> dict[str, Any]:
     try:
         org_mappings = await _resolve_organization_mappings(run)
         selected = set(run.get("resource_types") or DEFAULT_RESOURCE_TYPES)
+        passwords_selected = "passwords" in selected
         for source_org_id, target_org_id in org_mappings:
             connection = await integrations.get("IT Glue", scope=target_org_id)
             if connection is None or str(connection.entity_id or "") != source_org_id:
@@ -3153,7 +3162,9 @@ async def docs_migration_run(run_id: str) -> dict[str, Any]:
                             )
                             start_page = int(cursors.get(cursor_key) or 1)
                             params = {
-                                "include": spec.include or "",
+                                "include": request_include(
+                                    spec, passwords_selected=passwords_selected
+                                ) or "",
                                 "filter[organization_id]": source_org_id,
                                 "filter[flexible_asset_type_id]": source_type_id,
                             }
@@ -3174,6 +3185,7 @@ async def docs_migration_run(run_id: str) -> dict[str, Any]:
                                         spec,
                                         source,
                                         str(run.get("mode") or "proof"),
+                                        passwords_selected=passwords_selected,
                                     )
                                     counters[result] = int(counters.get(result) or 0) + 1
                                 cursors[cursor_key] = page.number + 1
@@ -3194,8 +3206,9 @@ async def docs_migration_run(run_id: str) -> dict[str, Any]:
                     start_page = int(cursors.get(cursor_key) or 1)
                     endpoint = spec.endpoint.format(org=source_org_id)
                     params: dict[str, Any] = {}
-                    if spec.include:
-                        params["include"] = spec.include
+                    include = request_include(spec, passwords_selected=passwords_selected)
+                    if include:
+                        params["include"] = include
                     if spec.name == "documents":
                         # IT Glue's organization document relationship defaults
                         # to root-level records. Its literal ``null`` filter is
@@ -3218,6 +3231,7 @@ async def docs_migration_run(run_id: str) -> dict[str, Any]:
                                     spec,
                                     source,
                                     str(run.get("mode") or "proof"),
+                                    passwords_selected=passwords_selected,
                                 )
                                 counters[result] = int(counters.get(result) or 0) + 1
                             cursors[cursor_key] = page.number + 1
