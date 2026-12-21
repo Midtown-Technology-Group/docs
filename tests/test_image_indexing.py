@@ -182,6 +182,7 @@ def _document(env, refs: list[str], **overrides) -> None:
     )
 
 
+@pytest.mark.descriptions_released
 def test_sync_inlines_a_new_description_and_caches_it_by_sha(env) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -203,6 +204,7 @@ def test_sync_inlines_a_new_description_and_caches_it_by_sha(env) -> None:
     assert env.tables.table("docs-index-pending") == {}
 
 
+@pytest.mark.descriptions_released
 def test_cache_hit_skips_both_file_read_and_ai(env) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -225,6 +227,7 @@ def test_cache_hit_skips_both_file_read_and_ai(env) -> None:
     assert "[Screenshot: Cached: Intune > Devices > Enroll]" in env.knowledge.stored[-1]["content"]
 
 
+@pytest.mark.descriptions_released
 def test_stale_description_version_is_a_cache_miss(env) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -239,6 +242,7 @@ def test_stale_description_version_is_a_cache_miss(env) -> None:
     assert len(env.ai.calls) == 1
 
 
+@pytest.mark.descriptions_released
 def test_credential_flag_removes_document_and_caches_only_the_flag(env) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -261,6 +265,7 @@ def test_credential_flag_removes_document_and_caches_only_the_flag(env) -> None:
     assert env.knowledge.stored == []
 
 
+@pytest.mark.descriptions_released
 def test_secret_shaped_description_is_treated_as_a_credential(env) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -275,6 +280,7 @@ def test_secret_shaped_description_is_treated_as_a_credential(env) -> None:
     assert env.knowledge.stored == []
 
 
+@pytest.mark.descriptions_released
 def test_inline_budget_queues_the_rest_and_pickup_finishes_them(env) -> None:
     images = [("img-1", PNG), ("img-2", PNG_2), ("img-3", PNG_3)]
     for ref, data in images:
@@ -299,6 +305,7 @@ def test_inline_budget_queues_the_rest_and_pickup_finishes_them(env) -> None:
     assert env.tables.table("docs-index-pending") == {}
 
 
+@pytest.mark.descriptions_released
 def test_pickup_walks_every_active_organization_for_the_schedule(env, monkeypatch) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -322,6 +329,7 @@ def test_pickup_walks_every_active_organization_for_the_schedule(env, monkeypatc
     assert env.tables.table("docs-index-pending") == {}
 
 
+@pytest.mark.descriptions_released
 def test_failed_descriptions_retry_then_give_up_with_placeholders(env) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -339,6 +347,7 @@ def test_failed_descriptions_retry_then_give_up_with_placeholders(env) -> None:
     assert env.tables.table("docs-index-pending") == {}
 
 
+@pytest.mark.descriptions_released
 def test_unreadable_image_never_fails_the_sync(env) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -415,6 +424,7 @@ def test_digest_or_signature_mismatch_is_never_described(env) -> None:
     assert env.ai.calls == []
 
 
+@pytest.mark.descriptions_released
 def test_native_editor_image_gets_a_digest_and_description(env) -> None:
     ref = "4b8f6f0e-2a8f-4a33-9a43-7b3d8f0b7a11"
     path = f"{ORG}/bifrost/documents/document-1/{ref}/step.png"
@@ -450,6 +460,7 @@ def test_native_editor_image_gets_a_digest_and_description(env) -> None:
     assert env.files.reads == [] and len(env.ai.calls) == 1
 
 
+@pytest.mark.descriptions_released
 def test_repair_page_shares_a_larger_budget(env) -> None:
     images = [(f"img-{index}", b"\x89PNG\r\n\x1a\n" + bytes([index]) * 8) for index in range(4)]
     for ref, data in images:
@@ -463,6 +474,7 @@ def test_repair_page_shares_a_larger_budget(env) -> None:
     assert env.tables.table("docs-index-pending") == {}
 
 
+@pytest.mark.descriptions_released
 def test_search_revalidation_never_calls_the_ai(env, monkeypatch) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])

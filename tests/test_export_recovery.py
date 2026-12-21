@@ -43,6 +43,7 @@ def test_archive_reconciliation_never_opens_unknown_or_password_members():
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_start_refuses_live_migration_before_dispatch(monkeypatch):
     monkeypatch.setattr(recovery, "_require_migration_operator", lambda: None)
     monkeypatch.setattr(recovery, "_get_run", AsyncMock(return_value=(None, {"status": "running"})))
@@ -100,6 +101,7 @@ async def test_new_customer_cannot_read_or_start_global_recovery(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_documented_pending_export_response_does_not_require_unreturned_request_fields(monkeypatch):
     from datetime import datetime, timezone
     state = {"status": "waiting", "phase": "exports", "generation": "g", "export_index": 0,
@@ -121,6 +123,7 @@ async def test_documented_pending_export_response_does_not_require_unreturned_re
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_cleanup_checkpoint_resumes_without_reopening_completed_file(monkeypatch):
     state = {"status": "queued", "phase": "cleanup", "generation": "g", "export_index": 0,
              "file_index": 1, "groups": [{"source_org": "1774800", "target_org": "org", "files": [{}]}],
@@ -238,6 +241,7 @@ async def transfer_fixture(monkeypatch, *, mime="application/octet-stream", corr
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_recovered_bytes_are_verified_before_registration_and_keep_canonical_source_projection(monkeypatch):
     import hashlib
     body, record, member, archive, complete, writes = await transfer_fixture(monkeypatch)
@@ -251,6 +255,7 @@ async def test_recovered_bytes_are_verified_before_registration_and_keep_canonic
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_recovered_upload_sends_the_signed_destination_headers(monkeypatch):
     body, record, member, archive, complete, _ = await transfer_fixture(
         monkeypatch, signed_headers={"x-ms-blob-type": "BlockBlob", "Content-Type": "application/octet-stream"}
@@ -260,6 +265,7 @@ async def test_recovered_upload_sends_the_signed_destination_headers(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_declared_html_file_is_not_misclassified_as_source_error_page(monkeypatch):
     body, record, member, archive, complete, _ = await transfer_fixture(monkeypatch, mime="text/html")
     assert await recovery._transfer_member("run", "g", {"target_org": "org"}, record, archive, member, b"synthetic") == (True, len(body))
@@ -268,6 +274,7 @@ async def test_declared_html_file_is_not_misclassified_as_source_error_page(monk
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["corrupt", "cancelled"])
+@pytest.mark.files_released
 async def test_failed_destination_hash_or_supersession_cannot_register_attachment(monkeypatch, failure):
     _, record, member, archive, complete, writes = await transfer_fixture(monkeypatch, **{failure: True})
     with pytest.raises(Exception, match="hash|stopped"):
@@ -306,6 +313,7 @@ async def test_worker_checkpoint_preserves_a_concurrent_cancel_request(monkeypat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change_after_upload", [False, True])
+@pytest.mark.files_released
 async def test_parent_restriction_change_cannot_register_recovery_in_public_storage(monkeypatch, change_after_upload):
     _, record, member, archive, complete, writes = await transfer_fixture(monkeypatch)
     parent_reads = 0
@@ -374,6 +382,7 @@ async def test_export_type_enrichment_cannot_adopt_a_type_outside_the_owned_expo
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_retained_export_recovers_unique_stale_size_file_with_verified_actual_size(monkeypatch):
     body, record, member, archive, complete, writes = await transfer_fixture(monkeypatch)
     record['size'] = len(body) + 1

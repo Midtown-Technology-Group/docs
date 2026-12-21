@@ -157,6 +157,10 @@ tables:
         type: string
       - name: error_message
         type: string
+      - name: held_file_count
+        type: int
+      - name: held_files
+        type: json
     policies:
     - name: docs_migration_admin
       description: Only platform administrators or provider Docs administrators operate migrations.

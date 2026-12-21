@@ -101,6 +101,7 @@ async def test_hydrates_verified_legacy_root_and_s3_pair_and_rewrites_both_prese
         ("/1774801/docs/741856/images/123456", False),
     ],
 )
+@pytest.mark.files_released
 async def test_rejects_foreign_org_or_document_root_path_and_does_not_auto_import_it(
     foreign_path: str, expected_missing: bool
 ) -> None:
@@ -187,6 +188,7 @@ async def test_zero_padded_legacy_ids_and_identical_s3_urls_remain_one_verified_
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_non_s3_or_malformed_rendered_urls_never_become_download_urls() -> None:
     section = _paired_section()
     section["attributes"]["rendered-content"] = (
@@ -268,6 +270,7 @@ async def test_hydrates_verified_same_org_cross_document_absolute_reference() ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_restricted_cross_document_owner_becomes_unresolved_without_a_download_url() -> None:
     client = _CrossDocumentClient([_cross_document_section()], owner_restricted=True)
 

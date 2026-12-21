@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlparse
 
 from bifrost import UserError, context, files, integrations, organizations, tables, tool, workflow, workflows
 
-from modules import assets, credential_bindings, docs_access, record_journal
+from modules import assets, credential_bindings, docs_access, file_hold, record_journal
 from modules.document_metadata import METADATA_FIELDS
 from modules.docs_secrets import encrypt_with, initialize_keyring, load_keyring
 from modules.itglue_api import ITGlueClient, ITGlueError, attributes, resource_id, scrub_secrets
@@ -1586,6 +1586,29 @@ def _section_sort_key(indexed: tuple[int, Mapping[str, Any]]) -> tuple[int, int]
 def _document_presentation(
     source: Mapping[str, Any], target_org_id: str, images: list[dict[str, Any]] | None
 ) -> tuple[str | None, str | None]:
+    """The imported document body, with unmanaged inline image sources held (``modules/file_hold``)."""
+    content, rendered = _document_presentation_source(source, target_org_id, images)
+    if file_hold.itglue_files_held():
+        allowed = _allowed_image_refs(target_org_id, images)
+        content = file_hold.hold_inline_images(content, allowed)[0] if isinstance(content, str) else content
+        rendered = file_hold.hold_inline_images(rendered, allowed)[0] if isinstance(rendered, str) else rendered
+    return content, rendered
+
+
+def _allowed_image_refs(target_org_id: str, images: list[dict[str, Any]] | None) -> frozenset[str]:
+    """Canonical managed references for images the caller verified (held runs pass only eligible ones)."""
+    allowed: set[str] = set()
+    for image in images or []:
+        try:
+            allowed.add(f"{file_hold.MANAGED_PREFIX}{stable_id(target_org_id, 'document_image', resource_id(image))}")
+        except ITGlueError:
+            continue
+    return frozenset(allowed)
+
+
+def _document_presentation_source(
+    source: Mapping[str, Any], target_org_id: str, images: list[dict[str, Any]] | None
+) -> tuple[str | None, str | None]:
     """Render IT Glue's typed sections (text, heading, numbered step, gallery) as one HTML body.
 
     IT Glue keeps headings as plain text with a level, steps as a numbered
@@ -1637,6 +1660,54 @@ def _document_presentation(
     return content, content
 
 
+async def _images_with_managed_files(
+    target_org_id: str,
+    spec: ResourceSpec,
+    destination_id: str,
+    images: list[dict[str, Any]],
+    *,
+    restricted: bool,
+) -> list[dict[str, Any]]:
+    """While files are held, link only images with an eligible stored file for this exact document.
+
+    The stored row must be this organization's verified IT Glue copy of this
+    image, attached to this document, at this document's restriction level. A
+    held image gets no managed reference or gallery tag, so presentation never
+    creates an unresolved link; its inline source is blanked instead.
+    """
+    if not file_hold.itglue_files_held():
+        return images
+    if spec.name != "documents":
+        return []
+    location = "docs-restricted-content" if restricted else "docs-content"
+    kept: list[dict[str, Any]] = []
+    for image in images:
+        try:
+            image_id = resource_id(image)
+        except ITGlueError:
+            continue
+        row_id = stable_id(target_org_id, "document_image", image_id)
+        row = _data(await tables.get(ATTACHMENTS_TABLE, row_id))
+        digest = row.get("sha256")
+        if (
+            str(row.get("organization_id") or "") == target_org_id
+            and row.get("source_system") == "itglue"
+            and str(row.get("source_id") or "") == image_id
+            and row.get("file_kind") == "document_image"
+            and row.get("parent_type") == "documents"
+            and str(row.get("parent_id") or "") == destination_id
+            and bool(row.get("restricted")) is restricted
+            and row.get("storage_location") == location
+            and row.get("metadata_registered") is True
+            and isinstance(digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", digest) is not None
+            and str(row.get("storage_path") or "").startswith(f"{target_org_id}/")
+            and not row.get("quarantined")
+            and not row.get("integrity_error")
+        ):
+            kept.append(image)
+    return kept
+
+
 async def _backfill_document_image_references(
     target_org_id: str,
     destination_id: str,
@@ -1645,6 +1716,10 @@ async def _backfill_document_image_references(
     images: list[dict[str, Any]],
 ) -> None:
     """Repair legacy source image links only if a local user has not edited the presentation."""
+    if file_hold.itglue_files_held():
+        # Nothing new is transferred while held, so there is nothing to repair. Existing
+        # content and its references stay exactly as they are.
+        return
     written = destination_data.get("presentation_fingerprint")
     if not written or presentation_fingerprint(destination_data.get("content")) != written:
         return
@@ -1827,7 +1902,12 @@ def _domain_row(
         )
     else:
         base["destination_id"] = destination_id
-    return assets.asset_fields(spec.name.replace("_", "-"), base)
+    row = assets.asset_fields(spec.name.replace("_", "-"), base)
+    if file_hold.itglue_files_held():
+        # Notes, rich-text traits and any other imported HTML: no browser fetch of
+        # an IT Glue or embedded image while files are held.
+        row, _held = file_hold.hold_inline_images_in(row, _allowed_image_refs(target_org_id, images))
+    return row
 
 
 def _attachment_storage_path(
@@ -1933,6 +2013,8 @@ async def _transfer_file(
     restricted: bool = False,
     flexible_asset_type_id: str | None = None,
 ) -> None:
+    # Defense in depth: no IT Glue byte is fetched or stored while files are held.
+    file_hold.require_released()
     item_id = resource_id(item)
     if item.get("_source_missing") is True:
         raise ITGlueError(
@@ -2287,8 +2369,12 @@ async def _sync_resource_children(
     *,
     restricted: bool,
     source_org_id: str | None = None,
-) -> None:
-    """Synchronize source-owned file and relationship children after hydration."""
+) -> list[dict[str, Any]]:
+    """Synchronize source-owned file and relationship children after hydration.
+
+    Returns safe metadata for files held by ``modules/file_hold``. While held,
+    no file is fetched or stored and existing file children are never pruned.
+    """
     # Password records are metadata and source links only. Their binary
     # attachments can contain protected values outside the structured-field
     # redaction contract, so never transfer them or remove historical copies
@@ -2299,14 +2385,19 @@ async def _sync_resource_children(
     if parent_type == "flexible_assets":
         parent = await tables.get(assets.ASSETS_TABLE, destination_id)
         type_id = str(_data(parent).get("flexible_asset_type_id") or "")
+    held = file_hold.itglue_files_held()
+    held_files = (
+        [file_hold.held_file_report(item, "attachment") for item in attachments]
+        + [file_hold.held_file_report(item, "document_image") for item in images]
+    ) if held else []
     failures: list[tuple[str, ITGlueError]] = []
-    for attachment in attachments:
+    for attachment in [] if held else attachments:
         try:
             await _transfer_file(client, target_org_id, parent_type, destination_id, attachment,
                                  file_kind="attachment", restricted=restricted, flexible_asset_type_id=type_id)
         except ITGlueError as exc:
             failures.append((resource_id(attachment), exc))
-    for image in images:
+    for image in [] if held else images:
         try:
             await _transfer_file(client, target_org_id, parent_type, destination_id, image,
                                  file_kind="document_image", restricted=restricted, flexible_asset_type_id=type_id)
@@ -2320,7 +2411,7 @@ async def _sync_resource_children(
         related_items,
         source_org_id,
     )
-    if spec.name != "passwords":
+    if spec.name != "passwords" and not held:
         await _prune_owned_children(
             target_org_id, parent_type, destination_id, ATTACHMENTS_TABLE,
             {resource_id(item) for item in [*attachments, *images]},
@@ -2334,6 +2425,15 @@ async def _sync_resource_children(
         # including failures, so a failed replacement never prunes its last
         # verified attachment row before the next retry.
         raise ChildTransferError(failures)
+    return held_files
+
+
+def _held_file_columns(held_files: list[dict[str, Any]]) -> dict[str, Any]:
+    """Metadata-only report of held files on the migration item."""
+    return {
+        "held_file_count": len(held_files),
+        "held_files": held_files[: file_hold.MAX_REPORTED_FILES] or None,
+    }
 
 
 async def _write_reconciliation_finding(
@@ -2561,7 +2661,7 @@ async def _process_resource(
                 await _backfill_document_image_references(
                     target_org_id, destination_id, destination_data, hydrated, images
                 )
-            await _sync_resource_children(
+            held_files = await _sync_resource_children(
                 client,
                 target_org_id,
                 spec,
@@ -2580,6 +2680,7 @@ async def _process_resource(
                     "completed_at": _now(),
                     "error_code": None,
                     "error_message": None,
+                    **_held_file_columns(held_files),
                 },
             )
             return "skipped"
@@ -2599,7 +2700,10 @@ async def _process_resource(
             target_org_id,
             destination_id,
             flexible_asset_fields=hydrated_fields,
-            images=images,
+            images=await _images_with_managed_files(
+                target_org_id, spec, destination_id, images,
+                restricted=_source_restricted(attributes(hydrated)),
+            ),
         )
         reference = _folder_reference_for_source(spec, hydrated, target_org_id)
         if (
@@ -2624,7 +2728,7 @@ async def _process_resource(
         else:
             await tables.upsert(spec.table, destination_id, domain_row)
 
-        await _sync_resource_children(
+        held_files = await _sync_resource_children(
             client,
             target_org_id,
             spec,
@@ -2674,6 +2778,7 @@ async def _process_resource(
                 "completed_at": _now(),
                 "error_code": None,
                 "error_message": None,
+                **_held_file_columns(held_files),
             },
         )
         return "succeeded"
@@ -2885,7 +2990,21 @@ async def _reconcile_resource(
                         },
                     )
                     continue
-                await _delete_owned_resource(target_org_id, spec, source_id, destination_id)
+                try:
+                    await _delete_owned_resource(target_org_id, spec, source_id, destination_id)
+                except DeletionHeldForFileReview:
+                    await tables.update(
+                        ITEMS_TABLE,
+                        str(item.id),
+                        {
+                            "status": "skipped",
+                            "disposition": "deletion_held_for_file_review",
+                            "completed_at": _now(),
+                            "error_code": None,
+                            "error_message": None,
+                        },
+                    )
+                    continue
                 await tables.update(
                     ITEMS_TABLE,
                     str(item.id),
@@ -2954,6 +3073,15 @@ async def _flexible_asset_type_source_ids(target_org_id: str) -> list[str]:
         offset += len(documents)
 
 
+class DeletionHeldForFileReview(UserError):
+    """A source deletion that would remove stored files, held while IT Glue files are under review."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This IT Glue record has stored files; its removal is held for review while IT Glue files are held"
+        )
+
+
 async def _delete_owned_resource(
     target_org_id: str, spec: ResourceSpec, source_id: str, destination_id: str
 ) -> None:
@@ -2968,6 +3096,16 @@ async def _delete_owned_resource(
         await credential_bindings.withdraw_asset_bindings(
             target_org_id, spec.name, destination_id, "source_deleted"
         )
+    if file_hold.itglue_files_held():
+        files_page = await tables.query(
+            ATTACHMENTS_TABLE,
+            where={"organization_id": target_org_id, "parent_id": destination_id},
+            limit=1,
+        )
+        if files_page.documents:
+            # Keep the parent, its files, relationships and map for review: no orphaned
+            # file and no automatic reattachment to a later record with the same ID.
+            raise DeletionHeldForFileReview()
     while True:
         children = await tables.query(
             ATTACHMENTS_TABLE,

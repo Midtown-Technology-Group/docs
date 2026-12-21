@@ -36,6 +36,7 @@ from bifrost import ai, files, tables
 from bifrost.models import AIInputFile
 from pydantic import BaseModel, Field
 
+from modules import file_hold
 from modules.html_text import attachment_image_refs, safe_inline_text
 from modules.indexing_core import contains_secret_like_text, document_source_html
 
@@ -210,6 +211,9 @@ def eligible_image(ref: str, data: Mapping[str, Any], organization_id: str) -> _
     """Return a describable image candidate, or ``None`` for a permanent placeholder."""
     if str(data.get("organization_id") or "") != organization_id:
         return None
+    if file_hold.image_descriptions_held():
+        # No image is read for or sent to a model while descriptions are held (modules/file_hold).
+        return None
     if _truthy(data.get("restricted")) or _truthy(data.get("quarantined")) or data.get("integrity_error"):
         return None
     if str(data.get("parent_type") or "") != "documents":
@@ -306,6 +310,7 @@ async def _remember_native_digest(organization_id: str, ref: str, digest: str) -
 
 
 async def _describe(candidate: _Candidate, data: bytes, organization_id: str, timeout: float) -> tuple[str, bool]:
+    file_hold.require_descriptions_released()
     extension = _CONTENT_TYPES[candidate.content_type]
     result = await ai.complete(
         prompt=_USER_PROMPT,
@@ -337,7 +342,8 @@ async def describe_document_images(
     """
     refs = attachment_image_refs(document_source_html(document))[:MAX_IMAGES_PER_DOCUMENT]
     outcome = ImageDescriptionOutcome(image_refs=len(refs))
-    if not refs:
+    if not refs or file_hold.image_descriptions_held():
+        # Held: placeholders only. No row, cache, byte or model read, and nothing is queued.
         return outcome
     try:
         rows = await _query_by_ids(ATTACHMENTS_TABLE, refs, organization_id)
