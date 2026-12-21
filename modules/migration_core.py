@@ -337,6 +337,23 @@ RESOURCE_SPECS: tuple[ResourceSpec, ...] = (
 DEFAULT_RESOURCE_TYPES = tuple(spec.name for spec in RESOURCE_SPECS)
 
 
+def request_include(spec: ResourceSpec, *, passwords_selected: bool) -> str | None:
+    """The ``include`` sent to IT Glue for one resource request.
+
+    Flexible assets can include their related password records, which feed
+    password-trait redaction. A run that excludes the Passwords resource type
+    must not ask IT Glue for password records at all, so the relationship is
+    dropped before any list, detail, retry or recovery request is made.
+    Undeclared and password-kind traits are still redacted by field kind.
+    """
+    if not spec.include:
+        return None
+    parts = [part for part in spec.include.split(",") if part]
+    if not passwords_selected:
+        parts = [part for part in parts if part != "passwords"]
+    return ",".join(parts) or None
+
+
 _RELATED_ITEM_RESOURCE_KIND_ALIASES = {
     "configuration": "configurations",
     "configurations": "configurations",
