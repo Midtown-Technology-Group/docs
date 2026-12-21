@@ -65,6 +65,7 @@ def test_image_alt_text_is_escaped_without_creating_attributes():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("already_managed", [False, True])
+@pytest.mark.files_released
 async def test_backfill_adds_image_sections_to_unchanged_raw_or_managed_source(monkeypatch, already_managed):
     value = source()
     value["_sections"][0]["attributes"].update(content='<img src="/developer/images/99">', **{"rendered-content": '<img src="/developer/images/99">'})

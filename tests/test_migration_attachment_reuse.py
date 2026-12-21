@@ -9,6 +9,7 @@ from modules.migration_core import stable_id
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changed_metadata", [False, True])
+@pytest.mark.files_released
 async def test_verified_attachment_without_timestamp_reuses_only_exact_source_projection(monkeypatch, changed_metadata):
     source = {"id": "attachment-1", "attributes": {
         "download-url": "https://source.invalid/download", "attachment-file-name": "guide.pdf",
@@ -33,6 +34,7 @@ async def test_verified_attachment_without_timestamp_reuses_only_exact_source_pr
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_new_attachment_transfer_receives_the_signed_destination_headers(monkeypatch):
     """Azure Blob installs sign x-ms-blob-type; the PUT fails with 400 without it."""
     source = {"id": "attachment-2", "attributes": {

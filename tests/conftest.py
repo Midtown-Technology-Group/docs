@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import docs_access
+from modules import docs_access, file_hold
 
 
 class FakeRoles:
@@ -127,3 +127,23 @@ def _no_live_platform(monkeypatch):
     for name, module in list(sys.modules.items()):
         if module is not None and getattr(module, "get_client", None) is real:
             monkeypatch.setattr(module, "get_client", refuse)
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "files_released: run with the IT Glue file hold released, to test the transfer path it gates",
+    )
+    config.addinivalue_line(
+        "markers",
+        "descriptions_released: run with image descriptions released, to test the model path they gate",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _itglue_file_hold(request, monkeypatch):
+    """Both holds are on, as in production, unless a test is marked ``files_released`` or ``descriptions_released``."""
+    if request.node.get_closest_marker("files_released") is not None:
+        monkeypatch.setattr(file_hold, "itglue_files_held", lambda: False)
+    if request.node.get_closest_marker("descriptions_released") is not None:
+        monkeypatch.setattr(file_hold, "image_descriptions_held", lambda: False)

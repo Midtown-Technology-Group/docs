@@ -24,7 +24,7 @@ from functions.migration import (
     _get_run, _hydrate_resource, _included_of_type, _is_source_owned_destination, _now, _require_migration_operator,
     _update_run,
 )
-from modules import assets, docs_access
+from modules import assets, docs_access, file_hold
 from modules.itglue_api import ITGlueClient, ITGlueError, _reject_unexpected_html, attributes, scrub_secrets
 from modules.managed_files import complete_signed_upload, signed_upload_headers
 from modules.migration_core import RESOURCE_SPECS, attr, safe_file_name, stable_id
@@ -178,6 +178,12 @@ async def docs_export_recovery_status(run_id: str) -> dict[str, Any]:
     return public_status(run_id, state)
 
 
+def _require_files_released() -> None:
+    """Export recovery retrieves and stores IT Glue files; it waits for the file hold to be released."""
+    if file_hold.itglue_files_held():
+        raise UserError(f"{file_hold.HOLD_MESSAGE}; export file recovery is paused")
+
+
 def _require_idle_migration(run: dict[str, Any]) -> None:
     if run.get("status") in ACTIVE_STATUSES:
         raise UserError("Finish or cancel the active migration before recovering source files")
@@ -186,6 +192,7 @@ def _require_idle_migration(run: dict[str, Any]) -> None:
 @tool(name="docs_export_recovery_start", description="Recover failed non-password files through encrypted scoped IT Glue exports.")
 async def docs_export_recovery_start(run_id: str) -> dict[str, Any]:
     _require_migration_operator()
+    _require_files_released()
     await assets.require_ready()
     _, run = await _get_run(run_id)
     _require_idle_migration(run)
@@ -205,6 +212,7 @@ async def docs_export_recovery_start(run_id: str) -> dict[str, Any]:
 @tool(name="docs_export_recovery_resume", description="Resume export file recovery from its persisted file checkpoint.")
 async def docs_export_recovery_resume(run_id: str) -> dict[str, Any]:
     _require_migration_operator()
+    _require_files_released()
     await assets.require_ready()
     _, run = await _get_run(run_id)
     _require_idle_migration(run)
@@ -483,6 +491,7 @@ async def _verify_parent(group: dict[str, Any], record: dict[str, Any]) -> None:
 
 
 async def _transfer_member(run_id: str, generation: str, group: dict[str, Any], record: dict[str, Any], archive: zipfile.ZipFile, member: zipfile.ZipInfo, password: bytes) -> tuple[bool, int]:
+    file_hold.require_released()
     await _verify_parent(group, record)
     if not member.flag_bits & 1:
         raise UserError("Selected source export file is not encrypted")
@@ -572,6 +581,12 @@ async def docs_export_recovery_step(run_id: str, generation: str) -> dict[str, A
         return {"run_id": run_id, "status": "superseded"}
     if state.get("cancel_requested"):
         state["status"] = "cancelled"
+        await _save(run_id, state)
+        return public_status(run_id, state)
+    if file_hold.itglue_files_held():
+        # An already queued step stops before any export, download or upload; its
+        # checkpoint is kept so a resume continues once the hold is released.
+        state.update(status="cancelled", last_error=f"{file_hold.HOLD_MESSAGE}; export file recovery is paused")
         await _save(run_id, state)
         return public_status(run_id, state)
     state["status"] = "running"

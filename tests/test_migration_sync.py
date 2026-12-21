@@ -105,6 +105,7 @@ async def test_integration_mapping_is_only_organization_authority(monkeypatch) -
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_attachment_paths_are_organization_prefixed_and_replace_legacy_paths(monkeypatch) -> None:
     uploaded: list[str] = []
     removed: list[tuple[str, str, str]] = []
@@ -167,6 +168,7 @@ async def test_attachment_paths_are_organization_prefixed_and_replace_legacy_pat
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_quarantined_attachment_retries_even_when_source_watermark_is_unchanged(monkeypatch) -> None:
     prior = SimpleNamespace(data={
         "storage_path": "org-a/itglue/documents/parent/attachment-1/guide.pdf",
@@ -207,6 +209,7 @@ async def test_quarantined_attachment_retries_even_when_source_watermark_is_unch
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_transfer_retries_old_file_cleanup_before_repointing_restricted_metadata(monkeypatch) -> None:
     """A failed move must retain old metadata so a retry cannot skip old deletion."""
     prior = SimpleNamespace(data={
@@ -612,6 +615,7 @@ async def test_fingerprint_skips_unchanged_source_when_no_watermark_exists(monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_unchanged_document_hydrates_and_syncs_changed_attachments_without_overwriting_local_content(
     monkeypatch,
 ) -> None:
@@ -701,6 +705,7 @@ async def test_unchanged_document_hydrates_and_syncs_changed_attachments_without
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_unchanged_location_hydrates_and_syncs_attachment_without_overwriting_local_fields(
     monkeypatch,
 ) -> None:
@@ -834,6 +839,7 @@ async def test_source_delete_removes_only_itglue_owned_incoming_relationships(mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_document_delete_keeps_index_until_file_cleanup_succeeds(monkeypatch) -> None:
     spec = _spec("documents")
     destination_id = stable_id("org-a", spec.name, "document-1")
@@ -1158,6 +1164,7 @@ async def test_document_hydration_uses_supported_sections_and_image_routes() -> 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [404, 503])
+@pytest.mark.files_released
 async def test_missing_inline_image_preserves_document_but_transient_hydration_errors_propagate(status) -> None:
     class Client:
         async def get_document(self, path, params=None):
@@ -1446,6 +1453,7 @@ async def test_unchanged_source_backfills_new_columns_without_overwriting_local_
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_attachment_completion_precedes_repoint_and_marks_verified_metadata(monkeypatch) -> None:
     events: list[str] = []
     stored: dict = {}
@@ -1495,6 +1503,7 @@ async def test_attachment_completion_precedes_repoint_and_marks_verified_metadat
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_attachment_completion_failure_preserves_valid_prior_metadata(monkeypatch) -> None:
     """A failed finalization cannot replace or delete a previously readable attachment."""
     prior = SimpleNamespace(data={
@@ -1543,6 +1552,7 @@ async def test_attachment_completion_failure_preserves_valid_prior_metadata(monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_legacy_same_watermark_retransfers_until_metadata_is_registered(monkeypatch) -> None:
     attachment_id = stable_id("org-a", "attachment", "attachment-1")
     path = f"org-a/itglue/documents/parent/{attachment_id}/guide.pdf"
@@ -1593,6 +1603,7 @@ async def test_legacy_same_watermark_retransfers_until_metadata_is_registered(mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_measured_fallback_finalizes_and_records_stale_declared_size(monkeypatch) -> None:
     finalized: dict = {}
     stored: dict = {}
@@ -1626,6 +1637,7 @@ async def test_measured_fallback_finalizes_and_records_stale_declared_size(monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_finalized_measured_fallback_can_skip_unchanged_source(monkeypatch) -> None:
     attachment_id = stable_id("org-a", "attachment", "attachment-1")
     item = {"id": "attachment-1", "attributes": {
@@ -1660,6 +1672,7 @@ async def test_finalized_measured_fallback_can_skip_unchanged_source(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_invalid_digest_is_never_finalized_or_attached(monkeypatch) -> None:
     finalized = False
     upserted = False
@@ -1695,6 +1708,7 @@ async def test_invalid_digest_is_never_finalized_or_attached(monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_child_transfer_failure_keeps_failed_source_seen_while_syncing_siblings_and_relationships(
     monkeypatch,
 ) -> None:
@@ -1770,6 +1784,7 @@ async def test_password_metadata_sync_never_transfers_binary_attachments_or_prun
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_child_sync_keeps_existing_all_valid_transfer_and_pruning_behavior(monkeypatch) -> None:
     spec = _spec("documents")
     transferred: list[str] = []
@@ -1804,6 +1819,7 @@ async def test_child_sync_keeps_existing_all_valid_transfer_and_pruning_behavior
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_legacy_html_transfer_failure_quarantines_prior_attachment_but_current_verified_prior_is_preserved(
     monkeypatch,
 ) -> None:

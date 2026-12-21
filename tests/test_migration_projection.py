@@ -472,6 +472,7 @@ async def test_inferred_folder_restriction_traces_same_org_ancestors_and_rejects
     assert await migration._folder_is_restricted("org-a", "document_folders", child_id) is True
 
 
+@pytest.mark.files_released
 def test_document_projection_rewrites_only_hydrated_image_attributes_to_managed_references() -> None:
     source = {
         "id": "document-1",
@@ -513,6 +514,7 @@ def test_document_projection_rewrites_only_hydrated_image_attributes_to_managed_
 
 
 @pytest.mark.asyncio
+@pytest.mark.files_released
 async def test_child_only_image_backfill_requires_body_to_match_what_the_sync_wrote(monkeypatch) -> None:
     raw_source = {
         "id": "document-1",

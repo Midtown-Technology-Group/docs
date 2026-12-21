@@ -19,7 +19,7 @@ from typing import Any
 
 from bifrost import UserError, context, knowledge, organizations, tables, tool, workflow
 
-from modules import docs_access
+from modules import docs_access, file_hold
 from modules.image_descriptions import (
     ImageBudget,
     ImageDescriptionOutcome,
@@ -330,6 +330,10 @@ async def docs_describe_pending_images(
     if image_budget < 1 or image_budget > _MAX_PICKUP_IMAGE_BUDGET:
         raise UserError(f"image_budget must be between 1 and {_MAX_PICKUP_IMAGE_BUDGET}")
     org_ids = await _pickup_organizations(organization_id)
+    if file_hold.image_descriptions_held():
+        # The queue is kept intact for after release; nothing is read, described or re-indexed.
+        return {"organizations": len(org_ids), "documents": 0, "completed": 0, "pending": 0, "abandoned": 0,
+                "images_described": 0, "errors": 0, "budget_exhausted": False, "held": True}
     budget = ImageBudget.background(image_budget)
     counts = {"documents": 0, "completed": 0, "pending": 0, "abandoned": 0, "images_described": 0, "errors": 0}
     for org_id in org_ids:
