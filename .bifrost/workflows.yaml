@@ -991,3 +991,36 @@ workflows:
     access_level: role_based
     role_names: ["Bifrost Docs Administrator"]
     timeout_seconds: 1800
+  cd1940ea-f965-4e3a-a67e-29f3da0427e2:
+    id: cd1940ea-f965-4e3a-a67e-29f3da0427e2
+    name: docs_credential_crosswalk
+    path: functions/credential_bindings.py
+    function_name: docs_credential_crosswalk
+    type: workflow
+    description: "Project one organization's live imported IT Glue parents for Bifrost Vault credential binding (operator only)."
+    category: Bifrost Docs Credential Bindings
+    access_level: role_based
+    role_names: ["Bifrost Docs Administrator"]
+    timeout_seconds: 300
+  700835b8-a04b-4a97-b748-5b23823717c2:
+    id: 700835b8-a04b-4a97-b748-5b23823717c2
+    name: docs_credential_bindings_attach
+    path: functions/credential_bindings.py
+    function_name: docs_credential_bindings_attach
+    type: workflow
+    description: "Attach a verified Bifrost Vault binding batch to imported Docs records (operator only)."
+    category: Bifrost Docs Credential Bindings
+    access_level: role_based
+    role_names: ["Bifrost Docs Administrator"]
+    timeout_seconds: 300
+  9c2a5edd-3111-4294-a3c6-364d4ecb95dc:
+    id: 9c2a5edd-3111-4294-a3c6-364d4ecb95dc
+    name: docs_credential_placeholders
+    path: functions/credential_bindings.py
+    function_name: docs_credential_placeholders
+    type: workflow
+    description: "Count the Bifrost Vault credential placeholders currently shown for one Docs record (operator only)."
+    category: Bifrost Docs Credential Bindings
+    access_level: role_based
+    role_names: ["Bifrost Docs Administrator"]
+    timeout_seconds: 60
