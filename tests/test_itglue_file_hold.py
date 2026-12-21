@@ -133,6 +133,107 @@ def test_without_an_allowed_set_every_image_source_is_blanked() -> None:
     assert file_hold.hold_inline_images('<img src="bifrost-attachment:abc">') == ('<img src="">', 1)
 
 
+DATA = "data:image/png;base64,iVBORw0KGgo"
+EXTERNAL = "https://itglue.example/x.png"
+
+
+@pytest.mark.parametrize("html, kept_text", [
+    # CSS: style blocks (closed, unclosed, nested in rich text), attributes, stylesheet links.
+    (f"<p>Before</p><style>body{{background:url({DATA})}}</style><p>After</p>", ["Before", "After"]),
+    (f"<div><p>Keep</p><style media='x'>@import '{EXTERNAL}';</style></div>", ["Keep"]),
+    (f"<p>Keep</p><style>.a{{background-image:url({EXTERNAL})}}", ["Keep"]),
+    (f'<p style="background:url({DATA})">Styled text</p>', ["Styled text"]),
+    (f"<td style='background-image: image-set(\"{EXTERNAL}\" 1x)'>Cell</td>", ["Cell"]),
+    ('<span style="background:u&#114;l(https://itglue.example/x.png)">Encoded</span>', ["Encoded"]),
+    ('<span style="background:\\75 rl(https://itglue.example/x.png)">Escaped</span>', ["Escaped"]),
+    (f'<link rel="stylesheet" href="{EXTERNAL}"><p>Linked</p>', ["Linked"]),
+    (f'<table background="{EXTERNAL}"><tr><td>Legacy</td></tr></table>', ["Legacy"]),
+    (f'<video poster="{DATA}"></video><p>Video</p>', ["Video"]),
+    # SVG: inline, nested, embedded images, stray tags, data in use/feImage.
+    (f'<p>Diagram:</p><svg><image href="{DATA}"/></svg><p>End</p>', ["Diagram:", "End"]),
+    (f'<svg><g><svg><image xlink:href="{EXTERNAL}"/></svg></g></svg><p>Nested</p>', ["Nested"]),
+    (f'<p>Open</p><svg><image href="{DATA}"/><p>Tail</p>', ["Open", "Tail"]),
+    (f'<image href="{DATA}"><use href="{EXTERNAL}#a"/><feImage href="{DATA}"/><p>Stray</p>', ["Stray"]),
+    (f'<svg viewBox="0 0 1 1"><style>@import "{EXTERNAL}";</style><text>Label</text></svg><p>Out</p>', ["Out"]),
+    # Embedded documents.
+    (f'<object data="{DATA}"><p>fallback</p></object><embed src="{DATA}"><iframe src="{EXTERNAL}"></iframe><p>Doc</p>',
+     ["Doc"]),
+    (f'<input type="image" src="{EXTERNAL}"><p>Input</p>', ["Input"]),
+])
+def test_css_svg_and_embedded_image_loads_are_dropped_keeping_text(html, kept_text) -> None:
+    result, count = file_hold.hold_inline_images(html, frozenset({"bifrost-attachment:abc"}))
+    assert count >= 1
+    for marker in ("data:", "itglue.example", "url(", "<style", "<svg", "<image", "<link", "<object", "<embed",
+                   "<iframe", "image-set", "@import", "\\75", "&#114;", "<feimage", "<use"):
+        assert marker not in result.lower(), (marker, result)
+    for text in kept_text:
+        assert text in result
+    assert file_hold.hold_inline_images(result, frozenset({"bifrost-attachment:abc"})) == (result, 0)
+
+
+def test_nested_containers_drop_every_level_of_their_content() -> None:
+    html = ('<svg><text>outer</text><g><svg><text>middle</text><svg><text>inner</text></svg></svg></g></svg>'
+            '<object><iframe>x</iframe>embedded</object><p>Kept</p>')
+    result, _ = file_hold.hold_inline_images(html)
+    assert result == "<p>Kept</p>"
+
+
+def test_ordinary_formatting_and_reviewed_references_survive() -> None:
+    html = ('<p style="color:red; text-align:center">Red <b>bold</b></p>'
+            '<img src="bifrost-attachment:abc" alt="kept" style="width:50%">'
+            '<a href="https://vendor.example/docs">link</a>')
+    assert file_hold.hold_inline_images(html, frozenset({"bifrost-attachment:abc"})) == (html, 0)
+
+
+def test_nested_rich_text_fields_are_held_at_any_depth() -> None:
+    row = {"traits": {"runbook": {"steps": [
+        {"html": f'<ol><li>Open<svg><image href="{DATA}"/></svg></li><li style="background:url({EXTERNAL})">Go</li></ol>'},
+        {"html": "<style>a{}</style>Plain"},
+    ]}}}
+    result, count = file_hold.hold_inline_images_in(row)
+    text = json.dumps(result)
+    assert count == 3
+    assert "data:" not in text and "itglue.example" not in text and "<svg" not in text and "<style" not in text
+    assert "Open" in text and "Go" in text and "Plain" in text
+
+
+@pytest.mark.asyncio
+async def test_held_document_body_and_its_index_projection_carry_no_css_or_svg_image(held, monkeypatch) -> None:
+    from modules.indexing_core import project_document
+
+    spec = _spec("documents")
+    source = {"id": "502", "attributes": {"name": "Network", "updated-at": "2026-12-01T00:00:00Z"}}
+    hydrated = {**source, "_sections": [
+        {"id": "s1", "attributes": {"resource-type": "Document::Text", "content": (
+            f'<style>.hero{{background:url({DATA})}}</style><p style="background-image:url({EXTERNAL})">Core switch</p>'
+            f'<svg width="10"><image href="{DATA}"/><text>svg label</text></svg><p>VLAN 20</p>')}},
+        {"id": "s2", "attributes": {"resource-type": "Document::Step", "content": f'<div><svg><use href="{EXTERNAL}#i"/></svg>Reboot</div>'}},
+    ]}
+
+    async def hydrate(*args, **kwargs):
+        return hydrated, [], []
+
+    async def none(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(migration, "_hydrate_resource", hydrate)
+    monkeypatch.setattr(migration, "_store_related_items", none)
+    monkeypatch.setattr(indexing, "sync_document_index", none)
+
+    assert await migration._process_resource(held.client, "run-1", "1", ORG, spec, source, "bulk") == "succeeded"
+    destination = stable_id(ORG, "documents", "502")
+    row = held.tables.rows[spec.table][destination]
+    entry = project_document(row, organization_id=ORG, document_id=destination).entry
+    assert entry is not None
+    for text in (json.dumps(row), entry.content):
+        for marker in ("data:", "itglue.example", "url(", "<svg", "<style", "svg label"):
+            assert marker not in text, (marker, text[:300])
+    for kept in ("Core switch", "VLAN 20", "Reboot"):
+        assert kept in row["content"] and kept in entry.content
+    assert row["presentation_fingerprint"] == presentation_fingerprint(row["content"])
+    assert held.calls == []
+
+
 def test_row_values_are_held_recursively_without_touching_other_content() -> None:
     row = {"name": "Server <b>1</b>", "notes": '<p>See</p><img src="data:image/png;base64,AA">',
            "traits": {"diagram": ['<img src="https://x/y.png">', 7]}, "count": 3}

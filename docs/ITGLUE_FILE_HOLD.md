@@ -40,8 +40,25 @@ following:
 - at the document's restriction level and in the matching location;
 - registered, with a valid digest, and neither quarantined nor failed.
 
-A held image gets no reference and no gallery tag, so presentation never
-creates an unresolved link. A `bifrost-attachment:` reference already in
+CSS and SVG are handled the same way, because they can carry inline image
+bytes or load images before any browser sanitizer runs. Everything below is
+dropped, and the surrounding text is kept:
+
+- `<style>` blocks, including an unclosed one, which swallows the rest of
+  the body;
+- `<link>` tags;
+- `style` attributes that mention `url`, `image`, `import`, `src`,
+  `expression`, `behavior` or `binding`, or that contain a CSS escape or
+  comment (checked after decoding HTML entities);
+- `background` and `poster` attributes;
+- `<svg>`, `<object>` and `<iframe>` elements with everything inside them,
+  innermost first;
+- stray `<svg>`, `<image>`, `<feImage>`, `<use>` and `<embed>` tags.
+
+Ordinary `style` attributes such as color or alignment are kept, and so are
+links and reviewed references. The saved row is cleaned before indexing, so
+the index never sees these constructs either. A held image gets no reference
+and no gallery tag, so presentation never creates an unresolved link. A `bifrost-attachment:` reference already in
 incoming HTML is not trusted. The unchanged-document image backfill does
 nothing while held, so existing content and references stay as they are.
 
@@ -85,8 +102,17 @@ unchanged parents return only when the source record changes.
 
 ## Limitations
 
-- Image sources outside `<img>` and `<source>` (CSS `url()`, SVG `<image>`)
-  are not rewritten. The app's sanitizers already drop `style`, `object` and
-  `embed`.
+- This is a conservative pattern filter, not an HTML parser. It covers the
+  constructs listed above in well-formed and common malformed markup.
+  Exotic vectors are not covered:
+  - MathML;
+  - `<meta>` refresh;
+  - CSS in non-`style` attributes;
+  - more than 64 levels of container nesting. Past that depth the leftover
+    tags are still removed, but their text stays.
+- Any `style` attribute that matches a risk word loses all of its
+  formatting, even when the word is harmless (for example `list-style-image`
+  or a font named "Image").
+- SVG text labels are dropped along with their diagram.
 - Native attachments that a user added to an imported record count as stored
   files for the deletion hold.

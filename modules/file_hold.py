@@ -13,7 +13,9 @@ sources in imported HTML are blanked unless they are the canonical managed
 reference of an eligible stored file for that exact record (the caller's
 allowed set), so a browser never fetches an IT Glue or embedded image on
 preview and incoming HTML cannot smuggle in a reference. ``srcset`` values are
-never kept. A source deletion that would remove stored files is held for
+never kept. CSS that can load or embed an image (style blocks, risky ``style``
+attributes, stylesheet links) and SVG, object and iframe content are dropped,
+keeping the surrounding text. A source deletion that would remove stored files is held for
 review, the parent preserved.
 
 Image descriptions are a separate gate with the same rule: no image, native
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from html import unescape
 from typing import Any
 
 HOLD_REASON = "itglue_file_hold"
@@ -98,41 +101,94 @@ def held_file_report(item: Mapping[str, Any], file_kind: str) -> dict[str, Any]:
     }
 
 
-_TAG = re.compile(r"<(?P<name>img|source)\b(?P<attrs>(?:[^>\"']|\"[^\"]*\"|'[^']*')*)>", re.IGNORECASE)
+_ATTRS = r"(?:[^>\"']|\"[^\"]*\"|'[^']*')*"
+_TAG = re.compile(rf"<(?P<name>[A-Za-z][A-Za-z0-9:-]*)(?P<attrs>{_ATTRS})>")
 _ATTR = re.compile(
     r"(?P<lead>\s+)(?P<name>[^\s=/>\"']+)(?:(?P<eq>\s*=\s*)(?P<value>\"[^\"]*\"|'[^']*'|[^\s\"'>]+))?"
 )
 _SOURCE_ATTRIBUTES = {"src", "data-src", "lowsrc", "dynsrc"}
+_SOURCE_TAGS = {"img", "source", "input", "image"}
 _SET_ATTRIBUTES = {"srcset", "data-srcset"}
+# Legacy and media attributes that load an image from any element.
+_LOADING_ATTRIBUTES = {"background", "poster"}
+# Elements whose content can carry image bytes or loads (CSS, SVG, embedded documents):
+# dropped with everything inside them.
+_CONTAINER_ELEMENTS = ("style", "svg", "object", "iframe")
+_CONTAINERS = [
+    re.compile(rf"<{name}\b{_ATTRS}>(?:(?!<{name}\b)[\s\S])*?</{name}\s*>", re.IGNORECASE)
+    for name in _CONTAINER_ELEMENTS
+]
+# An unclosed <style> makes the rest of the document CSS.
+_OPEN_STYLE = re.compile(rf"<style\b{_ATTRS}>[\s\S]*\Z", re.IGNORECASE)
+# Void or stray tags that load stylesheets or images, and leftovers of unclosed containers.
+_LOADING_TAGS = re.compile(
+    rf"</?(?:link|embed|image|feimage|use|svg|object|iframe|style)\b{_ATTRS}>", re.IGNORECASE
+)
+# Inline CSS that can load or embed anything: url(), image-set(), @import, legacy
+# expression/behavior, or any escape or comment that could hide them.
+_RISKY_CSS = ("url", "image", "import", "expression", "behavior", "binding", "src", "\\", "/*")
 
 
 def _unquoted(raw: str) -> str:
     return raw[1:-1] if raw[:1] in {'"', "'"} and raw[-1:] == raw[:1] else raw
 
 
-def hold_inline_images(html: str, allowed: frozenset[str] | set[str] = frozenset()) -> tuple[str, int]:
-    """Blank every inline image source except an exact reference in ``allowed``.
+def _risky_style(raw: str) -> bool:
+    css = unescape(_unquoted(raw)).lower()
+    return any(marker in css for marker in _RISKY_CSS)
 
-    ``allowed`` holds canonical ``bifrost-attachment:<id>`` references the caller
-    verified against eligible stored rows. ``srcset`` values are always blanked.
+
+def hold_inline_images(html: str, allowed: frozenset[str] | set[str] = frozenset()) -> tuple[str, int]:
+    """Keep inline image data and image loads out of imported HTML while files are held.
+
+    Every image source is blanked except an exact reference in ``allowed``:
+    canonical ``bifrost-attachment:<id>`` references the caller verified against
+    eligible stored rows. ``srcset`` values are always blanked. CSS (style
+    blocks, risky ``style`` attributes, stylesheet links) and SVG, object and
+    iframe content are dropped; surrounding text is kept.
     """
     held = 0
 
+    def drop(match: re.Match[str]) -> str:
+        nonlocal held
+        held += 1
+        return ""
+
+    for _ in range(64):  # innermost first, so nested containers unwrap fully
+        before = html
+        for container in _CONTAINERS:
+            html = container.sub(drop, html)
+        if html == before:
+            break
+    html = _OPEN_STYLE.sub(drop, html)
+    html = _LOADING_TAGS.sub(drop, html)
+
     def tag(match: re.Match[str]) -> str:
         nonlocal held
+        tag_name = match.group("name").lower()
 
         def attribute(attr: re.Match[str]) -> str:
             nonlocal held
             name = attr.group("name").lower()
             value = attr.group("value")
-            if name not in _SOURCE_ATTRIBUTES | _SET_ATTRIBUTES or value is None:
+            if value is None:
                 return attr.group(0)
-            if value in {'""', "''"}:
-                return attr.group(0)
-            if name in _SOURCE_ATTRIBUTES and _unquoted(value) in allowed:
-                return attr.group(0)
-            held += 1
-            return f'{attr.group("lead")}{attr.group("name")}{attr.group("eq")}""'
+            if name == "style":
+                if not _risky_style(value):
+                    return attr.group(0)
+                held += 1
+                return ""
+            if name in _LOADING_ATTRIBUTES:
+                held += 1
+                return ""
+            if name in _SET_ATTRIBUTES or (name in _SOURCE_ATTRIBUTES and tag_name in _SOURCE_TAGS):
+                if value in {'""', "''"}:
+                    return attr.group(0)
+                if name in _SOURCE_ATTRIBUTES and _unquoted(value) in allowed:
+                    return attr.group(0)
+                held += 1
+                return f'{attr.group("lead")}{attr.group("name")}{attr.group("eq")}""'
+            return attr.group(0)
 
         attrs = _ATTR.sub(attribute, match.group("attrs"))
         return f"<{match.group('name')}{attrs}>"
