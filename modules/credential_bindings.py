@@ -47,8 +47,12 @@ ASSET_TABLES: dict[str, str] = {
 }
 ASSET_KINDS = frozenset(ASSET_TABLES)
 
+PENDING = "pending"
 ACTIVE = "active"
 WITHDRAWN = "withdrawn"
+BATCH_APPLYING = "applying"
+BATCH_APPLIED = "applied"
+BATCH_STATUSES = frozenset({BATCH_APPLYING, BATCH_APPLIED})
 
 MAX_BATCH_BYTES = 1_000_000
 MAX_BINDINGS = 1000
@@ -69,7 +73,8 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
-            raise BindingError(f"Duplicate key {key!r} in credential binding batch")
+            # Never echo untrusted key names.
+            raise BindingError("Duplicate key in credential binding batch")
         result[key] = value
     return result
 
@@ -165,16 +170,17 @@ def parse_batch(text: Any) -> Batch:
     organizations = {binding.organization_id for binding in bindings}
     if len(organizations) != 1:
         raise BindingError("A credential binding batch covers exactly one organization")
-    canonical = json.dumps(
-        {"batch_version": version, "batch_id": batch_id, "bindings": [binding.as_dict() for binding in bindings]},
-        sort_keys=True, separators=(",", ":"),
-    )
     return Batch(
         batch_id=batch_id,
         organization_id=organizations.pop(),
         bindings=tuple(bindings),
-        digest=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        # The exact bytes Vault issued, whitespace and key order included.
+        digest=batch_digest(text),
     )
+
+
+def batch_digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -183,12 +189,18 @@ class Provenance:
 
     ``crosswalk`` pins each parented ``asset_id`` to the source-map
     ``migrated_at`` (last source-driven write) Vault verified, and each
-    confirmed unparented organization to ``UNPARENTED``.
+    confirmed unparented organization to ``UNPARENTED``. ``mapping_id`` and
+    ``mapping_updated_at`` pin the IT Glue integration mapping revision Vault
+    approved. A digest alone authenticates nothing: the qualified handoff must
+    bind issuer, approved pair, batch bytes, this complete snapshot, mapping
+    continuity and the window.
     """
 
     batch_digest: str
     organization_id: str
     source_organization_id: str
+    mapping_id: str
+    mapping_updated_at: str
     issued_at: datetime
     expires_at: datetime
     crosswalk: Mapping[str, str]
@@ -204,20 +216,38 @@ def verify_provenance(batch_text: str, batch: Batch, provenance: Any) -> Provena
     raise BindingError("Credential binding provenance is not qualified; attaching bindings is disabled")
 
 
+def verify_display_continuity(binding_row: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
+    """Independent evidence that the verified snapshot and mapping still hold for display.
+
+    Not qualified yet: every placeholder stays suppressed. Tests substitute a
+    synthetic verifier. Writable Docs data (bindings, batches, source map,
+    targets) can corroborate but never establish this on its own.
+    """
+    return False
+
+
 def expected_asset_id(organization_id: str, asset_kind: str, parent_source_id: str) -> str:
     return stable_id(organization_id, asset_kind, parent_source_id)
 
 
-def is_live_target(row_data: Mapping[str, Any] | None, organization_id: str, asset_kind: str) -> bool:
-    """A live, unarchived record of exactly this kind in this organization."""
+def is_live_target(
+    row_data: Mapping[str, Any] | None, organization_id: str, asset_kind: str, parent_source_id: str
+) -> bool:
+    """A live, unarchived, IT Glue-owned record of exactly this kind and source in this organization."""
     if not isinstance(row_data, Mapping) or row_data.get("organization_id") != organization_id:
         return False
-    if row_data.get("archived") is True:
+    if row_data.get("archived") is not False and row_data.get("archived") is not None:
         return False
-    if asset_kind in {"configurations", "flexible_assets"}:
+    if row_data.get("source_system") != "itglue" or str(row_data.get("source_id") or "") != parent_source_id:
+        return False
+    if not parent_source_id:
+        return False
+    if asset_kind == "configurations":
+        return row_data.get("flexible_asset_type_id") == CONFIGURATION_TYPE_ID
+    if asset_kind == "flexible_assets":
         # Configurations and flexible assets share one table; the type decides the kind.
-        is_configuration = row_data.get("flexible_asset_type_id") == CONFIGURATION_TYPE_ID
-        return is_configuration == (asset_kind == "configurations")
+        type_id = row_data.get("flexible_asset_type_id")
+        return isinstance(type_id, str) and bool(type_id) and type_id != CONFIGURATION_TYPE_ID
     return True
 
 
@@ -241,15 +271,17 @@ def _now() -> str:
 
 
 async def withdraw_asset_bindings(organization_id: str, asset_kind: str, asset_id: str, reason: str) -> int:
-    """Tombstone every active binding on one record. Rows are never deleted."""
+    """Tombstone every pending or active binding on one record. Rows are never deleted."""
     withdrawn = 0
     while True:
-        page = await tables.query(
-            BINDINGS_TABLE,
-            where={"organization_id": organization_id, "asset_kind": asset_kind, "asset_id": asset_id, "state": ACTIVE},
-            limit=100,
-        )
-        rows = list(page.documents or [])
+        rows = []
+        for state in (PENDING, ACTIVE):
+            page = await tables.query(
+                BINDINGS_TABLE,
+                where={"organization_id": organization_id, "asset_kind": asset_kind, "asset_id": asset_id, "state": state},
+                limit=100,
+            )
+            rows.extend(page.documents or [])
         if not rows:
             return withdrawn
         for row in rows:

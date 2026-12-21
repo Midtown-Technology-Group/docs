@@ -2812,6 +2812,12 @@ tables:
         type: string
       - name: source_organization_id
         type: string
+      - name: mapping_id
+        type: string
+      - name: mapping_updated_at
+        type: string
+      - name: verified_imported_at
+        type: string
       - name: batch_id
         type: string
       - name: state
@@ -2824,12 +2830,11 @@ tables:
         type: string
     policies:
     - name: docs_credential_binding_admin
-      description: Only platform administrators or provider Docs administrators read or change credential bindings.
+      description: Only platform administrators or provider Docs administrators read or change credential bindings. Rows are never deleted.
       actions:
       - read
       - create
       - update
-      - delete
       when:
         or:
         - user: is_platform_admin
@@ -2860,12 +2865,11 @@ tables:
         type: datetime
     policies:
     - name: docs_credential_binding_admin
-      description: Only platform administrators or provider Docs administrators read or change credential bindings.
+      description: Only platform administrators or provider Docs administrators read or change credential bindings. Rows are never deleted.
       actions:
       - read
       - create
       - update
-      - delete
       when:
         or:
         - user: is_platform_admin
