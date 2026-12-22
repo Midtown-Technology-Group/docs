@@ -54,8 +54,8 @@ def _valid_type_key(key: str) -> bool:
     return len(key) == 36 and len(parts) == 5  # a custom asset type ID
 
 
-async def _rows(org_id: str, user_id: str | None = None) -> list[Any]:
-    where: dict[str, Any] = {"organization_id": org_id}
+async def _rows(org_id: str | None, user_id: str | None = None) -> list[Any]:
+    where: dict[str, Any] = {"organization_id": org_id} if org_id else {}
     if user_id:
         where["user_id"] = user_id
     rows: list[Any] = []
@@ -189,7 +189,16 @@ async def docs_refresh_staff_file_paths() -> dict[str, Any]:
     await assets.require_ready()
     if not docs_access.caller_is_provider(context):
         raise UserError("Staff access is managed in the provider organization")
-    org_id = _provider_org_id()
+    # A globally installed Solution's schedules run with no organization. Every
+    # limit row belongs to the provider, so the rows say which one that is.
+    org_id = str(getattr(context, "org_id", "") or "").strip()
+    if not org_id:
+        owners = {str((row.data if isinstance(row.data, dict) else {}).get("organization_id") or "") for row in await _rows(None)}
+        if not owners:
+            return {"refreshed": 0}
+        if len(owners) != 1 or "" in owners:
+            raise UserError("Staff limits do not belong to one provider organization")
+        org_id = owners.pop()
     all_orgs = await _active_organization_ids()
     limits = _limits_from(await _rows(org_id))
     for user_id, limit in limits.items():
