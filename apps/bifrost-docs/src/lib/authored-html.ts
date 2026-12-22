@@ -4,15 +4,17 @@ import DOMPurify from "dompurify";
 
 import { restrictStyles } from "./document-styles";
 
-function sanitize(html: string): DocumentFragment {
-  return (
-    DOMPurify.sanitize(html, {
+function sanitize(html: string): DocumentFragment | null {
+  try {
+    return DOMPurify.sanitize(html, {
       USE_PROFILES: { html: true },
       FORBID_TAGS: ["base", "form", "iframe", "link", "meta", "style"],
       ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|bifrost-attachment|bifrost-pending):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
       RETURN_DOM_FRAGMENT: true,
-    }) ?? document.createDocumentFragment()
-  );
+    });
+  } catch {
+    return null;
+  }
 }
 
 export function createAuthoredHtml() {
@@ -42,6 +44,7 @@ export function createAuthoredHtml() {
   });
   function parse(editor: Editor, html: string, imageSource?: (reference: string) => string) {
     const content = sanitize(html);
+    if (!content) return null;
     restrictStyles(content);
     if (imageSource) {
       for (const image of content.querySelectorAll("img[src]")) {
@@ -61,10 +64,14 @@ export function createAuthoredHtml() {
   }
 
   function preview(editor: Editor, html: string) {
+    const parsed = parse(editor, html);
+    if (!parsed) return null;
     const template = document.createElement("template");
-    template.content.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(parse(editor, html).content));
+    template.content.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(parsed.content));
+    const sanitized = sanitize(template.innerHTML);
+    if (!sanitized) return null;
     const safe = document.createElement("template");
-    safe.content.append(sanitize(template.innerHTML));
+    safe.content.append(sanitized);
     restrictStyles(safe.content);
     return safe.innerHTML;
   }

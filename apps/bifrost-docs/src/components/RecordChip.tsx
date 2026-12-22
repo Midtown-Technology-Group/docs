@@ -8,7 +8,7 @@ import { useRecord, type Row } from "@/lib/useRecord";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import "./RecordChip.css";
 
-const icons = { documents: FileText, locations: MapPin, "flexible-assets": Box, domains: Globe, "ssl-certificates": ShieldCheck, passwords: KeyRound };
+export const recordIcons = { documents: FileText, locations: MapPin, "flexible-assets": Box, domains: Globe, "ssl-certificates": ShieldCheck, passwords: KeyRound };
 const details = {
   documents: { owner: "Owner", status: "Status", version_label: "Version" },
   locations: { address_1: "Address", city: "City", region: "Region", postal_code: "Postal code" },
@@ -43,7 +43,7 @@ function ResolvedChip({ kind, id, organizationId, subtype, passive }: NonNullabl
   if (loading && !row) return <span className="docs-chip is-unavailable">Loading…</span>;
   if (error || !row || row.organization_id !== organizationId || row.id !== id || row.archived || row.is_enabled === false ||
       (subtype && row.flexible_asset_type_id !== subtype) || typeof row.name !== "string" || !row.name.trim()) return <Unavailable />;
-  const Icon = icons[kind];
+  const Icon = recordIcons[kind];
   const label = <><Icon size={14} aria-hidden /><span>{row.name}</span></>;
   if (passive) return <span className="docs-chip">{label}</span>;
   const path = `/org/${encodeURIComponent(organizationId)}/${kind}/${encodeURIComponent(id)}`;

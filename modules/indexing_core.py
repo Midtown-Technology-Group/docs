@@ -11,9 +11,11 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from typing import Any
 
-from modules.html_text import html_to_text
+from modules import file_hold
+from modules.html_text import attachment_id_from_src, looks_like_html, safe_inline_text
 
 
 DOCUMENT_NAMESPACE = "bifrost-docs-documents"
@@ -59,6 +61,70 @@ _SENSITIVE_CONTENT = re.compile(
     r")",
     re.IGNORECASE,
 )
+
+_HIDDEN_HTML = frozenset({"head", "script", "style", "template", "noscript", "iframe", "object", "svg", "title", "math"})
+_HTML_BLOCKS = frozenset({
+    "address", "article", "aside", "blockquote", "br", "caption", "dd", "div", "dl", "dt",
+    "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
+    "li", "main", "ol", "p", "pre", "section", "table", "tr", "ul",
+})
+
+
+class _KnowledgeHTMLParser(HTMLParser):
+    """Extract body text without copying HTML attributes or fetching resources."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+        self.hidden: list[str] = []
+        self.in_cell = False
+        self.images: dict[int, str | None] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _HIDDEN_HTML:
+            self.hidden.append(tag)
+        elif not self.hidden:
+            if tag == "img" and not file_hold.image_descriptions_held():
+                attributes = dict(attrs)
+                self.images[len(self.parts)] = attachment_id_from_src(
+                    attributes.get("src")
+                ) or attachment_id_from_src(attributes.get("data-src"))
+                self.parts.append("")
+            elif tag in {"td", "th"}:
+                self.in_cell = True
+            elif tag in _HTML_BLOCKS:
+                self.parts.append(" " if self.in_cell else "\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.hidden:
+            if tag == self.hidden[-1]:
+                self.hidden.pop()
+        elif tag in _HTML_BLOCKS:
+            self.parts.append(" " if self.in_cell else "\n")
+        elif tag in {"td", "th"}:
+            self.in_cell = False
+            self.parts.append("\t")
+
+    def handle_data(self, data: str) -> None:
+        if not self.hidden:
+            self.parts.append(re.sub(r"\s+", " ", data))
+
+    def with_images(self, descriptions: Mapping[str, str]) -> str:
+        # Add only reviewed descriptions or neutral placeholders, never HTML attributes.
+        for position, ref in self.images.items():
+            description = safe_inline_text(descriptions.get(ref, ""), 2_000) if ref else ""
+            self.parts[position] = f" [Screenshot: {description}] " if description else " [Image] "
+        return self.text()
+
+    def text(self) -> str:
+        lines = []
+        for line in "".join(self.parts).splitlines():
+            columns = line.rstrip(" ").removesuffix("\t").split("\t")
+            cells = [" ".join(column.split()) for column in columns]
+            if any(cells):
+                lines.append(" | ".join(cells))
+        return "\n".join(lines)
+
 
 
 @dataclass(frozen=True)
@@ -177,8 +243,8 @@ def project_document(
     descriptions that replace those images in the text.  The secret checks run
     on the stored HTML (so markup-only secrets such as a credential in a link
     still reject the row) and on the final text, which covers every inlined
-    description.  Without descriptions the eligibility result is identical, so
-    search re-validation never needs the AI.
+    description. Search re-validation checks the visible text without AI.
+    While held, even explicitly supplied descriptions are ignored.
     """
     target_org = str(organization_id or "").strip()
     row_org = str(data.get("organization_id") or "").strip()
@@ -204,19 +270,33 @@ def project_document(
     if _contains_sensitive_data(data):
         return IndexDecision(None, "sensitive_data")
 
-    source_html = document_source_html(data)
+    content = document_source_html(data)
     # Keep live target identifiers out of the shared knowledge index.
-    source_html = re.sub(r"""\sdata-docs-record\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", source_html, flags=re.I)
-    content = html_to_text(source_html, image_descriptions) if source_html else ""
+    content = re.sub(r"""\sdata-docs-record\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", content, flags=re.I)
     if not content:
         return IndexDecision(None, "missing_content")
     title = str(data.get("name") or "Untitled document").strip() or "Untitled document"
-    if (
-        contains_secret_like_text(source_html)
-        or contains_secret_like_text(content)
-        or contains_secret_like_text(title)
-    ):
+    if contains_secret_like_text(content) or contains_secret_like_text(title):
         return IndexDecision(None, "sensitive_content")
+    if looks_like_html(content):
+        parser = _KnowledgeHTMLParser()
+        try:
+            parser.feed(content)
+            parser.close()
+        except AssertionError:
+            # HTMLParser raises for malformed marked sections. Fail closed so a
+            # bad row cannot block an index repair page or retain its old entry.
+            return IndexDecision(None, "invalid_html")
+        content = parser.text()
+        if not content and not any(parser.images.values()):
+            return IndexDecision(None, "missing_content")
+        if contains_secret_like_text(content.replace(" | ", " ")):
+            return IndexDecision(None, "sensitive_content")
+        # Check the unadorned text first so an image cannot split a sensitive phrase.
+        if parser.images:
+            content = parser.with_images(image_descriptions or {})
+            if contains_secret_like_text(content.replace(" | ", " ")):
+                return IndexDecision(None, "sensitive_content")
     citation = f"{_display_source_system(source_system)} document {source_id}: {title}"
     if source_system.casefold() == "bifrost":
         ticket_citation = _native_ticket_citation(data.get("source_refs"))

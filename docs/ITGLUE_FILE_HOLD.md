@@ -23,8 +23,8 @@ defense in depth behind the callers' checks.
 
 Image descriptions are off for every image while held, native editor uploads
 included. No row, cached description, byte or model is read. Documents index
-as text with image placeholders. The scheduled pickup leaves its queue intact
-for after release. Interactive uploads are unchanged.
+as visible text only. Image-only documents are excluded from the index.
+The scheduled pickup leaves its queue intact for after release. Interactive uploads are unchanged.
 
 ## What still imports
 

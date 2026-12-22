@@ -77,8 +77,7 @@ async def commit(kind: str, org: str, record_id: str, prior: dict, patch: dict,
     table, _ = revisions.tracked(kind)
     token = str(uuid.uuid4())
     now = revisions._now()
-    actor, _ = docs_access._identity()
-    name = getattr(context, "name", None) if str(getattr(context, "user_id", "")) == actor else None
+    actor, name = docs_access.audit_actor(context)
     verb = {"create": "created", "edit": "updated", "restore": "restored"}[action]
     previous_kind = previous_kind or kind
     previous_org = prior.get("organization_id", org)

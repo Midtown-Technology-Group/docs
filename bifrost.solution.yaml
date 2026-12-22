@@ -1,6 +1,6 @@
 slug: bifrost-docs
 name: Bifrost Docs
 logo: apps/bifrost-docs/public/bifrost-logo.svg
-version: 0.4.8+mtg.8
+version: 0.4.9+mtg.1
 allow_outbound_access: false
 allow_inbound_access: true

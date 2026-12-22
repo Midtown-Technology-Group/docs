@@ -29,6 +29,7 @@ import hashlib
 import csv
 import io
 import json
+import logging
 import re
 import time
 import uuid
@@ -43,6 +44,8 @@ from modules.document_metadata import METADATA_FIELDS
 from modules import runbook_html as rb
 from modules.docs_secrets import decrypt_with, load_keyring
 from modules.managed_files import complete_signed_upload, signed_upload_headers
+
+logger = logging.getLogger(__name__)
 
 EXPORTS_TABLE = "docs-exports"
 AUDIT_TABLE = "docs-audit-events"
@@ -244,15 +247,15 @@ def public_export(row_id: str, data: dict[str, Any]) -> dict[str, Any]:
 
 async def _audit(organization_id: str, event_type: str, export_id: str, summary: str, metadata: dict[str, Any] | None = None,
                  entity_type: str = "export") -> None:
-    user_id, _ = docs_access._identity()
+    actor, actor_name = docs_access.audit_actor(context)
     await tables.insert(AUDIT_TABLE, {
         "organization_id": organization_id,
         "event_type": event_type,
         "entity_type": entity_type,
         "entity_id": export_id,
         "summary": summary,
-        "actor": user_id or "workflow",
-        "actor_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
+        "actor": actor or "workflow",
+        "actor_name": actor_name,
         "occurred_at": _now(),
         "metadata": metadata or {},
     })
@@ -813,13 +816,13 @@ def _may_view(data: dict[str, Any]) -> bool:
 def _new_row(fmt: str, org_ids: list[str], names: dict[str, str], kinds: list[str], plan: list[dict[str, Any]], *, include_passwords: bool,
              include_restricted: bool, requester_org: str, export_id: str, generation: str,
              retention_days: int = RETENTION_DEFAULT_DAYS) -> dict[str, Any]:
-    user_id, _ = docs_access._identity()
+    user_id, requested_by_name = docs_access.audit_actor(context)
     created = _now()
     folder = "runbooks" if fmt == FORMAT_RUNBOOK else "exports"
     return {
         "format": fmt,
         "requested_by": user_id,
-        "requested_by_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
+        "requested_by_name": requested_by_name,
         "requester_organization_id": requester_org,
         "organization_ids": org_ids,
         "organization_names": [names[org_id] for org_id in org_ids],
@@ -893,6 +896,16 @@ def _progress(state: dict[str, Any]) -> dict[str, Any]:
             "images_included": state.get("images_included", 0), "images_omitted": state.get("images_omitted", 0)}
 
 
+async def _delete_parts(parts: list[dict[str, Any]], scope: str | None) -> list[dict[str, Any]]:
+    remaining = []
+    for part in parts:
+        try:
+            await files.delete(part["path"], location=EXPORT_LOCATION, scope=scope)
+        except Exception:
+            remaining.append(part)
+    return remaining
+
+
 async def _advance(export_id: str, generation: str, fmt: str) -> dict[str, Any]:
     """One bounded step of an export or runbook job, holding the generation lease."""
     export = await _get_export(export_id)
@@ -937,15 +950,12 @@ async def _advance(export_id: str, generation: str, fmt: str) -> dict[str, Any]:
             extra = {"files_included": manifest["files"]["included"]}
         content_type = "text/html; charset=utf-8" if fmt == FORMAT_RUNBOOK else "application/zip"
         await _store_file(file_path, content, content_type.split(";")[0], export["scope"])
-        for part in state.get("parts", []):
-            try:
-                await files.delete(part["path"], location=EXPORT_LOCATION, scope=export["scope"])
-            except Exception:
-                pass  # a leftover part holds no more than the finished file does
-        state["parts"] = []
+        state["parts"] = await _delete_parts(state.get("parts", []), export["scope"])
         await _save(export_id, {"status": "completed", "phase": "complete", "state": state, "file_path": file_path, "file_name": file_name,
                                 "size_bytes": len(content), "completed_at": when.isoformat(),
                                 "expires_at": _expiry(int(export.get("retention_days") or RETENTION_DEFAULT_DAYS), when), **extra})
+        if state["parts"]:
+            logger.warning("Export job %s retained %d staging files for cleanup", export_id, len(state["parts"]))
         for org, summary in zip(plan, summaries):
             if fmt == FORMAT_RUNBOOK:
                 await _audit(org["id"], "runbook.completed", export_id, f"Generated a runbook of {org['name']}", {"counts": summary["counts"]}, entity_type="runbook")
@@ -1024,7 +1034,8 @@ async def docs_export_download(export_id: str) -> dict[str, Any]:
         raise UserError("This export is not ready to download")
     url = await _signed_download(export_id, data)
     for org_id in data.get("organization_ids") or []:
-        await _audit(org_id, "export.downloaded", str(export_id), "Downloaded an organization export", {"secrets_included": bool(data.get("include_passwords"))})
+        await _audit(org_id, "export.download_link_issued", str(export_id), "Export download link issued",
+                     {"secrets_included": bool(data.get("include_passwords"))})
     return {"url": url, "file_name": data.get("file_name")}
 
 
@@ -1051,16 +1062,23 @@ async def docs_export_resume(export_id: str) -> dict[str, Any]:
 
 
 async def _delete(export_id: str, data: dict[str, Any]) -> None:
-    paths = [part["path"] for part in (data.get("state") or {}).get("parts", [])]
-    if data.get("file_path"):
-        paths.append(str(data["file_path"]))
-    # Rotating the lease first stops any in-flight step from writing again.
-    await _save(export_id, {"status": "cancelled", "state": {**(data.get("state") or {}), "generation": str(uuid.uuid4())}})
-    for path in paths:
+    state = {**(data.get("state") or {}), "generation": str(uuid.uuid4())}
+    file_path = data.get("file_path")
+    scope = data.get("scope")
+    # Revoke the worker lease before attempting storage cleanup.
+    await _save(export_id, {"status": "cancelled", "state": state})
+    state["parts"] = await _delete_parts(state.get("parts", []), scope)
+    if file_path:
         try:
-            await files.delete(path, location=EXPORT_LOCATION, scope=data.get("scope"))
+            await files.delete(str(file_path), location=EXPORT_LOCATION, scope=scope)
         except Exception:
             pass
+        else:
+            file_path = None
+    if state["parts"] or file_path:
+        message = "Some files could not be deleted. Try again."
+        await _save(export_id, {"state": state, "file_path": file_path, "error": message})
+        raise UserError(message)
     await tables.delete_document(EXPORTS_TABLE, str(export_id))
 
 
@@ -1073,6 +1091,7 @@ async def _purge(export_id: str, data: dict[str, Any]) -> bool:
     try:
         await _delete(export_id, data)
     except Exception:
+        logger.warning("Cleanup failed for expired export job %s", export_id)
         return False
     runbook = export_format(data) == FORMAT_RUNBOOK
     for org_id in data.get("organization_ids") or []:
@@ -1106,11 +1125,16 @@ async def docs_exports_purge_expired(dry_run: bool = False) -> dict[str, Any]:
             break
         cursor = str(rows[-1].id)
     purged = 0
+    failed_ids: list[str] = []
     if not dry_run:
         for export_id, data in expired:
-            purged += int(await _purge(export_id, data))
+            if await _purge(export_id, data):
+                purged += 1
+            else:
+                failed_ids.append(export_id)
     return {"scanned": scanned, "expired": len(expired), "purged": purged, "dry_run": dry_run,
-            "ids": [export_id for export_id, _ in expired][:200]}
+            "ids": [export_id for export_id, _ in expired][:200],
+            "failed": len(failed_ids), "failed_ids": failed_ids[:200]}
 
 
 @workflow(name="docs_export_delete", description="Cancel or delete an organization export and its stored files.", category="Bifrost Docs")
@@ -1235,7 +1259,7 @@ async def docs_runbook_download(export_id: str) -> dict[str, Any]:
         raise UserError("This runbook is not ready to download")
     url = await _signed_download(export_id, data)
     for org_id in data.get("organization_ids") or []:
-        await _audit(org_id, "runbook.downloaded", str(export_id), "Downloaded a runbook", entity_type="runbook")
+        await _audit(org_id, "runbook.download_link_issued", str(export_id), "Runbook download link issued", entity_type="runbook")
     return {"url": url, "file_name": data.get("file_name")}
 
 

@@ -272,7 +272,7 @@ function EditorFields({ entry, values, organizationId, documentId, restricted, o
   const uploadImage = useImageUploader(organizationId, entry.kind === "documents" ? documentId : undefined, Boolean(restricted));
   const input = (label: string, key: keyof EditValues, hint?: string) => <BfTextField label={label} hint={hint} value={values[key]} onChange={(event) => onChange({ [key]: event.target.value })} />;
   const dateInput = (label: string, key: keyof EditValues) => <BfTextField type="date" label={label} value={values[key]} onChange={(event) => onChange({ [key]: event.target.value })} />;
-  if (entry.kind === "documents") return <>{input("Title", "name")}<DocumentFolderField organizationId={organizationId} value={values.folderId} onValueChange={(folderId) => onChange({ folderId })} /><RichEditor label="Content" organizationId={organizationId} value={values.content} onChange={(content) => onChange({ content })} onImageUpload={documentId ? uploadImage : undefined} /></>;
+  if (entry.kind === "documents") return <>{input("Title", "name")}<DocumentFolderField organizationId={organizationId} value={values.folderId} onValueChange={(folderId) => onChange({ folderId })} /><RichEditor label="Content" organizationId={organizationId} documentId={documentId} value={values.content} onChange={(content) => onChange({ content })} onImageUpload={documentId ? uploadImage : undefined} /></>;
   if (entry.kind === "locations") return <div className="editor-grid">{input("Name", "name")}{input("Address line 1", "address1")}{input("Address line 2", "address2")}{input("City", "city")}{input("Region", "region")}{input("Postal code", "postal")}{input("Country", "country")}{input("Phone", "phone")}<RichField label="Notes" organizationId={organizationId} value={values.notes} onChange={notes => onChange({ notes })} /></div>;
   if (entry.kind === "domains") return <div className="editor-grid">{input("Domain", "name")}{input("Registrar", "registrar")}{dateInput("Expires on", "expiresOn")}<RichField label="Notes" organizationId={organizationId} value={values.notes} onChange={notes => onChange({ notes })} /></div>;
   if (entry.kind === "ssl-certificates") return <div className="editor-grid">{input("Name", "name")}{input("Host", "host")}{input("Issued by", "issuedBy")}{dateInput("Valid until", "validUntil")}<RichField label="Notes" organizationId={organizationId} value={values.notes} onChange={notes => onChange({ notes })} /></div>;
@@ -551,6 +551,7 @@ function BrowseCatalog({ canWrite, isAdmin, forcedKind, forcedAssetTypeId, withi
   const [bulkMoving, setBulkMoving] = useState(false);
   const bulkUpdateRecord = useWorkflowMutation(REVISION_WORKFLOWS.update);
   const bulkArchive = useWorkflowMutation<BulkArchiveResult>(documentMutationRefs.bulkArchive);
+  const setPasswordArchived = useWorkflowMutation("functions/revisions.py::docs_set_password_archived");
   const updateDocument = useWorkflowMutation(documentMutationRefs.update);
   const updateDraft = useWorkflowMutation("functions/authoring.py::docs_update_draft");
 
@@ -647,8 +648,11 @@ function BrowseCatalog({ canWrite, isAdmin, forcedKind, forcedAssetTypeId, withi
     setBulkArchiving(true); setBulkArchiveError("");
     try {
       if (kind !== "documents") {
-        // Passwords, domains and certificates have no index to clean up: archive is a plain field change.
-        const results = await Promise.allSettled(selectedDocumentIds.map((id) => tables.update(entry.table, id, { archived: target })));
+        const results = await Promise.allSettled(selectedDocumentIds.map((id) =>
+          kind === "passwords"
+            ? setPasswordArchived.mutate({ password_id: id, archived: target })
+            : tables.update(entry.table, id, { archived: target }),
+        ));
         const changed = results.filter((result) => result.status === "fulfilled").length;
         const failed = results.length - changed;
         setBulkArchiveNotice(`${changed} ${lowerLabel(changed === 1 ? entry.singular : entry.label)} ${target ? "archived" : "restored"}.`);

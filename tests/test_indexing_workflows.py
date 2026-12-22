@@ -75,7 +75,14 @@ def test_sync_document_index_upserts_only_the_safe_projection(monkeypatch) -> No
                 "source_system": "itglue",
                 "source_id": "source-1",
                 "name": "VPN",
-                "content": "Connect through the managed VPN client.",
+                "content": (
+                    '<h2>VPN &amp; access</h2><ol><li><p>Open the <strong>client</strong></p></li>'
+                    '<li>Connect</li></ol><table><tr><th><p>Setting</p></th><th>Value</th></tr>'
+                    '<tr><td><p>Mode</p></td><td>Managed</td></tr></table>'
+                    '<p><a href="https://example.invalid" data-docs-record="live-record-id">Guide</a></p>'
+                    '<style>.hidden { color: red; }</style><script>ignoreMe()</script>'
+                    '<img src="bifrost-attachment:private-image" alt="Screenshot">'
+                ),
                 "restricted": False,
             }
         )
@@ -88,7 +95,7 @@ def test_sync_document_index_upserts_only_the_safe_projection(monkeypatch) -> No
     assert knowledge.deleted == []
     assert knowledge.stored == [
         {
-            "content": "Connect through the managed VPN client.",
+            "content": "VPN & access\nOpen the client\nConnect\nSetting | Value\nMode | Managed\nGuide",
             "namespace": DOCUMENT_NAMESPACE,
             "key": document_key("org-a", "document-1"),
             "metadata": {
@@ -107,22 +114,51 @@ def test_sync_document_index_upserts_only_the_safe_projection(monkeypatch) -> No
     ]
 
 
-def test_sync_document_index_deletes_stale_entry_when_row_is_restricted(monkeypatch) -> None:
+@pytest.mark.parametrize("overrides", [
+    {"restricted": True},
+    {"status": "draft"},
+    {"archived": True},
+    {"source_id": ""},
+    {"content": "<p>Pass<strong>word</strong>&#58; example-only</p>"},
+    {"content": "<table><tr><td>Password:</td><td>example-only</td></tr></table>"},
+    {"content": '<img src="bifrost-attachment:image-only">'},
+    {"content": "<p><![bogus[malformed]></p>"},
+    {"content": "<!--draft-->"},
+    {"content": "<title>Hidden</title>"},
+    {"content": "<math><mi>Hidden</mi></math>"},
+])
+def test_index_repair_removes_stale_entries_for_excluded_documents(monkeypatch, overrides) -> None:
     knowledge = _Knowledge()
-    tables = _Tables(
+
+    class RepairTables(_Tables):
+        async def query(self, table, **kwargs):
+            assert table == "docs-documents"
+            assert kwargs["where"] == {"organization_id": "org-a"}
+            assert kwargs["scope"] == "org-a"
+            return SimpleNamespace(documents=[self.row])
+
+    tables = RepairTables(
         SimpleNamespace(
+            id="document-1",
             data={
                 "organization_id": "org-a",
                 "source_id": "source-1",
-                "restricted": True,
+                "restricted": False,
+                "content": "<p>Old indexed text</p>",
+                **overrides,
             }
         )
     )
     monkeypatch.setattr(indexing, "knowledge", knowledge)
     monkeypatch.setattr(indexing, "tables", tables)
+    monkeypatch.setattr(indexing, "context", SimpleNamespace(org_id="org-a"))
 
-    asyncio.run(indexing.sync_document_index("org-a", "document-1"))
+    result = asyncio.run(indexing.docs_sync_knowledge_index("org-a"))
 
+    assert result == {
+        "organization_id": "org-a", "indexed": 0, "removed": 1, "processed": 1, "next_offset": None,
+        "images_described": 0, "images_pending": 0,
+    }
     assert knowledge.stored == []
     assert knowledge.deleted == [
         {

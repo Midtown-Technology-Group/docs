@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from bifrost import ExecutionContext
 
 from modules import docs_access
 
@@ -97,3 +98,36 @@ def test_file_policies_require_type_prefixes_for_customer_users() -> None:
         text = yaml.safe_dump(policy["policies"])
         if "docs_allowed_file_paths" in text:
             assert "docs_type_itglue_file_paths" in text and "docs_type_bifrost_file_paths" in text, policy["location"]
+
+def test_audit_actor_prefers_the_original_caller_identity() -> None:
+    run_as = SimpleNamespace(
+        user_id="run-as-user", original_user_id="caller-1", original_user_name="Caller One",
+        name="Run As", email="runas@example.test",
+    )
+    assert docs_access.audit_actor(run_as) == ("caller-1", "Caller One")
+
+    unnamed = SimpleNamespace(
+        user_id="run-as-user", original_user_id="caller-1",
+        name="Run As", email="runas@example.test",
+    )
+    assert docs_access.audit_actor(unnamed) == ("caller-1", None)
+
+    direct = SimpleNamespace(user_id="caller-2", name="Pat", email="pat@example.test")
+    assert docs_access.audit_actor(direct) == ("caller-2", "Pat")
+
+
+@pytest.mark.parametrize(
+    ("original_user_id", "name", "expected"),
+    [
+        ("effective-user", "Pat", ("effective-user", "Pat")),
+        ("effective-user", "", ("effective-user", "pat@example.test")),
+        ("original-user", "Pat", ("original-user", None)),
+    ],
+)
+def test_audit_actor_from_sdk_context(original_user_id, name, expected):
+    ctx = ExecutionContext(
+        user_id="effective-user", original_user_id=original_user_id,
+        name=name, email="pat@example.test", scope="GLOBAL", organization=None,
+        is_platform_admin=False, is_function_key=False, execution_id="execution-1",
+    )
+    assert docs_access.audit_actor(ctx) == expected

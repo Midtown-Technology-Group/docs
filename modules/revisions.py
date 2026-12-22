@@ -95,7 +95,7 @@ def _now() -> str:
 
 async def record(kind: str, record_id: str, organization_id: str, before: dict[str, Any], action: str = "edit") -> str:
     """Store ``before`` (the record's state prior to a change) as a revision and prune old ones."""
-    user_id, _ = docs_access._identity()
+    user_id, actor_name = docs_access.audit_actor(context)
     revision_id = str(uuid.uuid4())
     await tables.insert(REVISIONS_TABLE, {
         "organization_id": organization_id,
@@ -104,7 +104,7 @@ async def record(kind: str, record_id: str, organization_id: str, before: dict[s
         "action": action,
         "created_at": _now(),
         "actor_id": user_id or None,
-        "actor_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
+        "actor_name": actor_name,
         "values": snapshot(kind, before),
     }, id=revision_id, scope=organization_id)
     await _prune(kind, record_id, organization_id)

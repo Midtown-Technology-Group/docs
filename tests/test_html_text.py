@@ -1,3 +1,5 @@
+import pytest
+
 from modules.html_text import attachment_image_refs, html_to_text
 from modules.indexing_core import project_document
 
@@ -62,6 +64,7 @@ def test_plain_text_passes_through_with_its_lines() -> None:
     assert attachment_image_refs("no images") == []
 
 
+@pytest.mark.descriptions_released
 def test_secret_checks_cover_markup_and_inlined_descriptions() -> None:
     row = {
         "organization_id": "org-a",
@@ -85,7 +88,7 @@ def test_secret_checks_cover_markup_and_inlined_descriptions() -> None:
     assert leaked.reason == "sensitive_content"
 
     in_markup = project_document(
-        {**row, "content": '<a href="https://x.test/?api_key=abcdef123456">portal</a>'},
+        {**row, "content": '<a href="https://x.test/?api_key=sample">portal</a>'},
         organization_id="org-a",
         document_id="document-1",
     )
@@ -101,3 +104,26 @@ def test_empty_markup_is_not_indexed() -> None:
     )
     assert decision.entry is None
     assert decision.reason == "missing_content"
+
+
+def test_held_projection_ignores_image_markup_and_supplied_descriptions() -> None:
+    decision = project_document(
+        {"organization_id": "org-a", "source_id": "s", "restricted": False,
+         "content": '<p>Sign in <img src="bifrost-attachment:img-1" alt="alt text"></p>'},
+        organization_id="org-a",
+        document_id="document-1",
+        image_descriptions={"img-1": "unused description"},
+    )
+    assert decision.entry is not None
+    assert decision.entry.content == "Sign in"
+
+
+@pytest.mark.descriptions_released
+def test_image_placeholder_does_not_split_sensitive_text() -> None:
+    decision = project_document(
+        {"organization_id": "org-a", "source_id": "s", "restricted": False,
+         "content": '<p>Pass<img src="bifrost-attachment:img-1">word: example-only</p>'},
+        organization_id="org-a", document_id="document-1",
+    )
+    assert decision.entry is None
+    assert decision.reason == "sensitive_content"

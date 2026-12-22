@@ -3,11 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchDialog } from "./SearchDialog";
+import { clearDataCache } from "@/lib/data";
 const mocks = vi.hoisted(() => ({ query: vi.fn(), scope: { organizationId: "org-1", mode: { kind: "fixed" as "fixed" | "picker" }, organizations: [{ id: "org-1", name: "Northern Star" }] } }));
 vi.mock("bifrost", () => ({ tables: { query: mocks.query } }));
 vi.mock("./useDocsOrganizations", () => ({ useDocsOrganizations: () => mocks.scope }));
 afterEach(cleanup);
-beforeEach(() => { mocks.scope.mode.kind = "fixed"; mocks.query.mockReset().mockImplementation(async (table, params) => table === "docs-documents" && params.where.content ? { documents: [{ id: "doc-1", data: { name: "Runbook", organization_id: "org-1", content: "<p>Find printer setup</p>" } }], total: 1 } : { documents: [], total: 0 }); });
+beforeEach(() => { clearDataCache(); mocks.scope.mode.kind = "fixed"; mocks.query.mockReset().mockImplementation(async (table, params) => table === "docs-documents" && params.where.content ? { documents: [{ id: "doc-1", data: { name: "Runbook", organization_id: "org-1", content: "<p>Find printer setup</p>" } }], total: 1 } : { documents: [], total: 0 }); });
 function openSearch() { render(<MemoryRouter><SearchDialog open onOpenChange={vi.fn()} /></MemoryRouter>); fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "printer" } }); }
 describe("catalog search", () => {
  it("finds body-only matches, groups them, and scopes every fixed-tenant query", async () => {
@@ -78,15 +79,35 @@ it.each(["agent_version", "Agent version", "8.1.2"])("searches integration field
 });
 
 it("skips totals and still pages past a full preview of disabled matches", async () => {
-  mocks.query.mockImplementation(async (table, { where, offset }) => {
+  mocks.query.mockImplementation(async (table, { where, offset, limit }) => {
     if (table !== "docs-assets" || !where.integration_card_search) return { documents: [], total: -1 };
     const documents = offset === 0
-      ? Array.from({ length: 8 }, (_, i) => ({ id: String(i), data: { is_enabled: false } }))
+      ? Array.from({ length: limit }, (_, i) => ({ id: String(i), data: { organization_id: "org-1", is_enabled: false } }))
       : [{ id: "active", data: { name: "Active printer", organization_id: "org-1" } }];
     return { documents, total: -1 };
   });
   openSearch();
   expect(await screen.findByRole("link", { name: "Active printer Northern Star" })).toBeVisible();
   const calls = mocks.query.mock.calls.filter(([, options]) => options.where.integration_card_search);
-  expect(calls.map(([, o]) => [o.offset, o.limit, o.skip_count])).toEqual([[0, 8, true], [8, 50, true]]);
+  expect(calls.map(([, o]) => [o.offset, o.limit, o.skip_count])).toEqual([[0, 9, true], [9, 50, true]]);
+});
+
+it("loads more matches while scrolling and offers a button for the next page", async () => {
+  const documents = Array.from({ length: 20 }, (_, index) => ({ id: `doc-${index}`, data: { name: `Printer ${String(index).padStart(2, "0")}`, organization_id: "org-1" } }));
+  mocks.query.mockImplementation(async (table, { where, limit, offset }) => ({
+    documents: table === "docs-documents" && where.name ? documents.slice(offset, offset + limit) : [],
+  }));
+  const select = vi.fn();
+  render(<MemoryRouter><SearchDialog open onOpenChange={vi.fn()} organizationScope="org-1" onSelect={select} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole("button", { name: "Documents" }));
+  fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "printer" } });
+  const list = await screen.findByLabelText("Search results");
+  Object.defineProperties(list, { clientHeight: { value: 240 }, scrollHeight: { value: 400 } });
+  list.scrollTop = 160;
+  fireEvent.scroll(list);
+  await screen.findByRole("button", { name: "Link Printer 15" });
+  fireEvent.click(screen.getByRole("button", { name: "Show more results" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Link Printer 19" }));
+  expect(select).toHaveBeenCalledWith(expect.objectContaining({ id: "doc-19" }));
+  expect(screen.queryByRole("button", { name: "Show more results" })).not.toBeInTheDocument();
 });

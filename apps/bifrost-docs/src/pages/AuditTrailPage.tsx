@@ -50,7 +50,10 @@ const eventLabels: Record<string, string> = {
   "attachment.deleted": "Attachment deleted",
   "export.requested": "Export requested",
   "export.completed": "Export completed",
-  "export.downloaded": "Export downloaded",
+  "export.downloaded": "Export download link issued (legacy)",
+  "export.download_link_issued": "Export download link issued",
+  "runbook.downloaded": "Runbook download link issued (legacy)",
+  "runbook.download_link_issued": "Runbook download link issued",
   "export.deleted": "Export deleted",
   "export.secrets_included": "Export with password values",
   "migration.organization.started": "Organization migration started",
@@ -107,11 +110,14 @@ function organizationLabel(row: Row, names: Record<string, string>): string {
 function AuditActivity({ row, organizationName, expanded }: { expanded?: boolean; row: Row; organizationName?: string }) {
   const actor = actorPresentation(row);
   const summary = asText(row.summary, "");
+  const event = asText(row.event_type);
+  const legacyLinkSummary = (event === "export.downloaded" && summary === "Downloaded an organization export")
+    || (event === "runbook.downloaded" && summary === "Downloaded a runbook");
   const metadata = (row.metadata ?? {}) as Record<string, unknown>;
   const source = asText(metadata.source, asText(metadata.source_system, ""));
   const fields = Array.isArray(metadata.fields) ? metadata.fields.filter(field => typeof field === "string").join(", ") : "";
   const normalize = (value: string) => value.replace(/[._\s-]+/g, " ").trim().toLowerCase();
-  const usefulSummary = summary && normalize(summary) !== normalize(asText(row.event_type)) && normalize(summary) !== normalize(eventLabel(row));
+  const usefulSummary = summary && !legacyLinkSummary && normalize(summary) !== normalize(event) && normalize(summary) !== normalize(eventLabel(row));
   return <>
       <span className="audit-event__content">
         <BfChip tone={eventTone(row)}>{eventLabel(row)}</BfChip>

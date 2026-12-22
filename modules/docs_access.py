@@ -37,9 +37,23 @@ def _identity_of(ctx: Any) -> tuple[str, bool]:
     return str(getattr(ctx, "user_id", "") or ""), bool(getattr(ctx, "is_platform_admin", False))
 
 
+def audit_actor(ctx: Any = None) -> tuple[str, str | None]:
+    """Original caller's ID and display name for audit and revision rows.
+
+    When the effective identity differs from the original caller, use only
+    the original caller's name if available.
+    """
+    ctx = context if ctx is None else ctx
+    user_id, _ = _identity_of(ctx)
+    if user_id == str(getattr(ctx, "user_id", None) or ""):
+        name = getattr(ctx, "name", None) or getattr(ctx, "email", None)
+    else:
+        name = getattr(ctx, "original_user_name", None)
+    return user_id, str(name) if name else None
+
+
 def _field(item: Any, name: str) -> Any:
     return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
-
 
 async def _member_roles(user_id: str, wanted: set[str]) -> set[str]:
     found: set[str] = set()
@@ -110,8 +124,8 @@ async def require_unrestricted_or_admin(data: dict[str, Any] | None, noun: str =
 GRANTS_TABLE = "docs-type-grants"
 CORE_TYPES = ("documents", "passwords", "locations", "domains", "ssl-certificates")
 ALL_ASSETS = "flexible-assets:*"
-# The customer default when an administrator has not chosen one: everything.
-DEFAULT_CUSTOMER_TYPES = (*CORE_TYPES, ALL_ASSETS)
+# The built-in customer default requires an explicit grant for Passwords.
+DEFAULT_CUSTOMER_TYPES = tuple(key for key in (*CORE_TYPES, ALL_ASSETS) if key != "passwords")
 # Non-grant rows in docs-type-grants. Claims and allowed_types select only the
 # "organization" and "user" principal kinds, so these never grant anything:
 # - "default" rows (in the provider organization) hold the customer default types;

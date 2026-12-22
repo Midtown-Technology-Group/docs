@@ -9,9 +9,9 @@ import "./authored-html-controls.css";
 type Props = {
   mode: "paste" | "code";
   getSource: () => string;
-  renderPreview: (html: string) => string;
-  onInsert: (html: string) => void;
-  onReplace: (html: string) => void;
+  renderPreview: (html: string) => string | null;
+  onInsert: (html: string) => boolean;
+  onReplace: (html: string) => boolean;
   onClose: () => void;
 };
 
@@ -25,6 +25,7 @@ export function AuthoredHtmlControls({ mode, getSource, renderPreview, onInsert,
   const pasting = mode === "paste";
   const [original] = useState(() => pasting ? "" : getSource());
   const [draft, setDraft] = useState(original);
+  const [applyFailed, setApplyFailed] = useState(false);
   const [view, setView] = useState<string>(() => window.matchMedia?.("(max-width: 640px)").matches ? "Source" : "Split");
   const host = useRef<HTMLDivElement>(null);
   const deferred = useDeferredValue(draft);
@@ -41,7 +42,10 @@ export function AuthoredHtmlControls({ mode, getSource, renderPreview, onInsert,
         EditorView.contentAttributes.of({ "aria-label": pasting ? "HTML to paste" : "Document HTML" }),
         placeholder("Paste your HTML here…"),
         EditorView.updateListener.of(update => {
-          if (update.docChanged) setDraft(update.state.doc.toString());
+          if (update.docChanged) {
+            setDraft(update.state.doc.toString());
+            setApplyFailed(false);
+          }
         }),
       ],
     });
@@ -50,9 +54,9 @@ export function AuthoredHtmlControls({ mode, getSource, renderPreview, onInsert,
   }, [original, pasting]);
 
   function apply() {
-    if (pasting) onInsert(draft);
-    else if (draft !== original) onReplace(draft);
-    onClose();
+    const applied = pasting ? onInsert(draft) : draft === original || onReplace(draft);
+    if (applied) onClose();
+    else setApplyFailed(true);
   }
 
   return <div className="html-workspace">
@@ -64,6 +68,7 @@ export function AuthoredHtmlControls({ mode, getSource, renderPreview, onInsert,
       </div>
       <button type="button" aria-label="Cancel" title="Cancel" onClick={onClose}><X size={17} /></button>
     </div>
+    {(applyFailed || preview === null) && <p role="alert">Could not read this HTML. Your document has been preserved.</p>}
     <div className="html-panes" data-view={view}>
       <div hidden={view === "Preview"} ref={host} className="html-code" />
       {view !== "Source" && (preview

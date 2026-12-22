@@ -15,11 +15,13 @@ import json
 import os
 import struct
 import time
-from typing import Any
+from typing import Any, Mapping
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from bifrost import UserError, config
+
+from modules.migration_core import attr
 
 KEY_CONFIG = "bifrost_docs_secret_keyring"
 ALGORITHM = "AES-256-GCM"
@@ -116,15 +118,47 @@ def decrypt_with(keyring: tuple[int, dict[int, bytes]], organization_id: str, ta
     if row.get("secret_algorithm") != ALGORITHM:
         raise UserError("This secret uses an unsupported algorithm")
     _, keys = keyring
-    key = keys.get(int(row.get("secret_key_version") or 0))
+    try:
+        key_version = int(row.get("secret_key_version") or 0)
+    except (TypeError, ValueError):
+        raise UserError("This secret's key version is invalid") from None
+    key = keys.get(key_version)
     if key is None:
         raise UserError("This secret's key version is unavailable")
     try:
         plaintext = AESGCM(key).decrypt(_unb64(str(row["secret_nonce"])), _unb64(str(row["secret_ciphertext"])), associated_data(organization_id, table, row_id))
-    except Exception as exc:  # InvalidTag and decoding errors look the same to callers
-        raise UserError("This secret could not be decrypted; it may have been altered") from exc
-    value = json.loads(plaintext.decode("utf-8"))
+        value = json.loads(plaintext.decode("utf-8"))
+        if not isinstance(value, dict):
+            raise ValueError("Expected a secret object")
+    except Exception:  # InvalidTag and decoding errors look the same to callers
+        raise UserError("This secret could not be decrypted; it may have been altered") from None
     return {str(key): str(item) for key, item in value.items() if isinstance(item, str)}
+
+
+_MISSING_OTP = object()
+
+
+def source_password_columns(
+    keyring: tuple[int, dict[int, bytes]],
+    organization_id: str,
+    table: str,
+    row_id: str,
+    attrs: Mapping[str, Any],
+    existing: dict[str, Any],
+) -> dict[str, Any]:
+    """Seal source-owned values and retain the stored seed if REST omitted it."""
+    prior = decrypt_with(keyring, organization_id, table, row_id, existing)
+    seed = attr(attrs, "otp_secret", "otp_seed", "totp_secret", default=_MISSING_OTP)
+    if seed is _MISSING_OTP:
+        seed = prior.get("otp_secret")
+    payload = {"password": attr(attrs, "password"), "notes": attr(attrs, "notes"), "otp_secret": seed}
+    return {
+        **encrypt_with(keyring, organization_id, table, row_id, payload),
+        "has_password": bool(payload["password"]),
+        "has_totp": bool(seed),
+        "has_notes": bool(payload["notes"]),
+        "itglue_otp_enabled": bool(attr(attrs, "otp_enabled", default=False)),
+    }
 
 
 def totp_code(seed: str, at: float | None = None, step: int = 30, digits: int = 6) -> tuple[str, int]:
