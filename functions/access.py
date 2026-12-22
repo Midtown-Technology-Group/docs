@@ -27,6 +27,9 @@ from modules.migration_core import stable_id
 PRINCIPAL_KINDS = {"organization", "user"}
 MODES = {"default", "custom"}
 _CONCURRENCY = 20
+# Bifrost reserves this ID for the provider on every install. The SDK's
+# Organization model can omit is_provider, including for a global schedule.
+_PROVIDER_ORG_ID = "00000000-0000-0000-0000-000000000002"
 _PREVIOUS_BUILT_IN_DEFAULT = ("documents", "domains", ALL_ASSETS, "locations", "passwords", "ssl-certificates")
 
 
@@ -184,7 +187,9 @@ async def _customer_organizations() -> list[tuple[str, str]]:
     found = []
     for organization in await organizations.list() or []:
         org_id = str(_field(organization, "id") or "")
-        if org_id and not _field(organization, "is_provider") and _field(organization, "is_active") is not False:
+        if not org_id or org_id == _PROVIDER_ORG_ID or _field(organization, "is_provider"):
+            continue
+        if _field(organization, "is_active") is not False:
             found.append((org_id, str(_field(organization, "name") or org_id)))
     return sorted(found, key=lambda item: item[1].casefold())
 

@@ -6,6 +6,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from bifrost.models import Organization
 
 from functions import access
 from modules import docs_access
@@ -97,6 +98,31 @@ def test_upgrade_reconciles_inherited_passwords_and_keeps_explicit_grants(store,
     assert asyncio.run(access.docs_my_access())["types"] == LEGACY_DEFAULT
     customer.user_id = "cust-2"
     assert asyncio.run(access.docs_my_access())["types"] == BUILT_IN_DEFAULT
+
+
+def test_global_schedule_excludes_provider_even_without_sdk_flag(store, monkeypatch) -> None:
+    provider = "00000000-0000-0000-0000-000000000002"
+    customer = "11111111-1111-4111-8111-111111111111"
+    scheduled = SimpleNamespace(org_id=None, organization=None, user_id="system", is_platform_admin=True)
+    for module in (access, docs_access):
+        monkeypatch.setattr(module, "context", scheduled)
+    monkeypatch.setattr(docs_access, "_identity", lambda: docs_access._identity_of(scheduled))
+
+    async def list_orgs():
+        return [Organization(id=provider, name="Provider"), Organization(id=customer, name="Customer")]
+
+    monkeypatch.setattr(access.organizations, "list", list_orgs)
+    for org in (provider, customer):
+        asyncio.run(access._replace_grants(org, "organization", org, LEGACY_DEFAULT, "Everyone"))
+        asyncio.run(access._set_mode(org, "default"))
+    before = dict(store.rows)
+    preview = asyncio.run(access.docs_seed_access_defaults(dry_run=True))
+    assert preview["following"] == preview["seeded"] == 1
+    assert store.rows == before
+    assert asyncio.run(access.docs_seed_access_defaults())["seeded"] == 1
+    assert store.org_types(customer) == BUILT_IN_DEFAULT
+    assert store.org_types(provider) == LEGACY_DEFAULT
+    assert asyncio.run(access.docs_seed_access_defaults())["seeded"] == 0
 
 
 def test_reconciliation_keeps_empty_custom_selection(store) -> None:
