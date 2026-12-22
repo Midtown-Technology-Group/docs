@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlparse
 
 from bifrost import UserError, context, files, integrations, organizations, tables, tool, workflow, workflows
 
-from modules import assets, credential_bindings, docs_access, file_hold, record_journal
+from modules import assets, credential_bindings, docs_access, file_hold, record_journal, text_hold
 from modules.document_metadata import METADATA_FIELDS
 from modules.docs_secrets import encrypt_with, initialize_keyring, load_keyring
 from modules.itglue_api import ITGlueClient, ITGlueError, attributes, resource_id, scrub_secrets
@@ -964,6 +964,9 @@ async def docs_migration_status(run_id: str | None = None) -> dict[str, Any]:
     counts = {}
     for status in ("pending", "running", "succeeded", "failed", "skipped"):
         counts[status] = await tables.count(ITEMS_TABLE, where={"run_id": run_id, "status": status})
+    counts["held_for_credentials"] = await tables.count(
+        ITEMS_TABLE, where={"run_id": run_id, "disposition": text_hold.HELD_DISPOSITION}
+    )
     failures = await tables.query(
         ITEMS_TABLE,
         where={"run_id": run_id, "status": "failed"},
@@ -2578,10 +2581,11 @@ async def _process_resource(
                 spec, hydrated, target_org_id, destination_id,
                 flexible_asset_fields=flexible_asset_fields,
             )
-            await tables.update(
-                spec.table, destination_id,
-                {key: projected.get(key) for key in additions},
-            )
+            if not text_hold.scan_row(spec.name, projected):
+                await tables.update(
+                    spec.table, destination_id,
+                    {key: projected.get(key) for key in additions},
+                )
         prehydrated = (dict(hydrated), included, images)
         child_only_sync = True
     elif parent_unchanged or document_needs_child_check:
@@ -2705,6 +2709,23 @@ async def _process_resource(
                 restricted=_source_restricted(attributes(hydrated)),
             ),
         )
+        signals = text_hold.scan_row(spec.name, domain_row)
+        if signals:
+            # Nothing of this record is saved: no row, relationship, index entry or
+            # map. A copy from an earlier run stays as it was.
+            await tables.update(
+                ITEMS_TABLE,
+                item_id,
+                {
+                    "status": "skipped",
+                    "disposition": text_hold.HELD_DISPOSITION,
+                    "completed_at": _now(),
+                    "error_code": None,
+                    "error_message": None,
+                    **text_hold.held_columns(signals),
+                },
+            )
+            return "skipped"
         reference = _folder_reference_for_source(spec, hydrated, target_org_id)
         if (
             not domain_row.get("restricted")
