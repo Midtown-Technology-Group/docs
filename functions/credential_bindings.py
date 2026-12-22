@@ -353,6 +353,11 @@ async def docs_credential_placeholders(organization_id: str, asset_kind: str, as
     await require_provider_admin(ACTION, context)
     if asset_kind not in cb.ASSET_KINDS and asset_kind != cb.ORGANIZATION_KIND:
         raise UserError("Unsupported asset kind")
+    return await _placeholder_counts(organization_id, asset_kind, asset_id)
+
+
+async def _placeholder_counts(organization_id: str, asset_kind: str, asset_id: str) -> dict[str, int]:
+    """Keep private row data out of the workflow's captured local variables."""
     rows: list[dict[str, Any]] = []
     for state in (cb.PENDING, cb.ACTIVE):
         page = await tables.query(
