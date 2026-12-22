@@ -149,3 +149,55 @@ def test_every_provider_record_branch_applies_staff_limits() -> None:
             assert "bare" not in provider_branches(policy["when"], []), (table["name"], policy["name"])
     files = (ROOT / ".bifrost/file-policies.yaml").read_text()
     assert files.count("docs_staff_file_paths") == 2 and files.count("docs_staff_limited") == 2
+
+
+def _global_schedule_run(env, monkeypatch) -> None:
+    """A globally installed Solution's schedule: a platform-admin identity and no organization.
+
+    The SDK's organization entries carry no provider flag, so nothing here offers one.
+    """
+    env.ctx.org_id, env.ctx.organization, env.ctx.is_platform_admin = None, None, True
+    monkeypatch.setattr(docs_access, "_identity_of", lambda ctx: ("identity-1", True))
+
+    async def ready():
+        return None
+
+    monkeypatch.setattr(staff_access.assets, "require_ready", ready)
+
+
+def _limit_rows(organization_id: str) -> dict[str, dict]:
+    row = {"organization_id": organization_id, "user_id": "tech-1"}
+    return {f"{organization_id}-marker": {**row, "kind": docs_access.TYPES_LIMITED, "value": "tech-1"},
+            f"{organization_id}-type": {**row, "kind": "type", "value": "documents"}}
+
+
+def test_global_schedule_refreshes_limits_in_the_provider_organization(env, monkeypatch) -> None:
+    env.store.rows.update(_limit_rows(PROVIDER))
+    _global_schedule_run(env, monkeypatch)
+    assert asyncio.run(staff_access.docs_refresh_staff_file_paths()) == {"refreshed": 1}
+    rows = list(env.store.rows.values())
+    assert {row["organization_id"] for row in rows} == {PROVIDER}
+    assert "org-b/itglue/documents" in {row["value"] for row in rows if row["kind"] == "path"}
+
+
+def test_global_schedule_without_limits_has_nothing_to_refresh(env, monkeypatch) -> None:
+    _global_schedule_run(env, monkeypatch)
+    assert asyncio.run(staff_access.docs_refresh_staff_file_paths()) == {"refreshed": 0}
+    assert env.store.rows == {}
+
+
+def test_global_schedule_refuses_limits_owned_by_several_organizations(env, monkeypatch) -> None:
+    before = {**_limit_rows(PROVIDER), **_limit_rows("org-a")}
+    env.store.rows.update(before)
+    _global_schedule_run(env, monkeypatch)
+    with pytest.raises(staff_access.UserError, match="one provider organization"):
+        asyncio.run(staff_access.docs_refresh_staff_file_paths())
+    assert env.store.rows == before
+
+
+def test_a_run_without_an_organization_or_admin_identity_is_still_refused(env, monkeypatch) -> None:
+    env.store.rows.update(_limit_rows(PROVIDER))
+    _global_schedule_run(env, monkeypatch)
+    monkeypatch.setattr(docs_access, "_identity_of", lambda ctx: ("someone", False))
+    with pytest.raises(staff_access.UserError, match="managed in the provider organization"):
+        asyncio.run(staff_access.docs_refresh_staff_file_paths())
