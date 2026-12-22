@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -712,6 +713,27 @@ async def test_placeholders_stay_suppressed_without_a_qualified_continuity_verif
     text = _batch()
     await fn.docs_credential_bindings_attach(text, _evidence(text))
     assert await _shown() == {"credentials": 0, "suppressed": 1}
+
+
+@pytest.mark.asyncio
+async def test_placeholder_workflow_locals_exclude_binding_and_batch_ids(world, trust, monkeypatch) -> None:
+    """Bifrost can save workflow locals even when the response contains only counts."""
+    text = _batch()
+    await fn.docs_credential_bindings_attach(text, _evidence(text))
+    workflow = fn.docs_credential_placeholders(ORG, "configurations", ASSET)
+    get_mapping = fn.integrations.get_mapping
+    captured = []
+
+    async def observe_lookup(*args, **kwargs):
+        # Mapping lookup runs after the binding rows have been read.
+        captured.append(repr(inspect.getcoroutinelocals(workflow)))
+        return await get_mapping(*args, **kwargs)
+
+    monkeypatch.setattr(fn.integrations, "get_mapping", observe_lookup)
+    assert await workflow == {"credentials": 0, "suppressed": 1}
+    assert captured and ASSET in captured[0]
+    assert all(BINDING not in snapshot for snapshot in captured)
+    assert all(BATCH not in snapshot for snapshot in captured)
 
 
 @pytest.mark.asyncio
