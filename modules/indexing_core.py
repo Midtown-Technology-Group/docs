@@ -54,6 +54,7 @@ _SENSITIVE_KEY_FRAGMENTS = (
 _SENSITIVE_CONTENT = re.compile(
     r"(?:"
     r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
+    r"|(?<!\d)\d{6}(?:-\d{6}){7}(?!\d)"  # BitLocker recovery key
     r"|\b(?:api[ _-]?key|client[ _-]?secret|password|refresh[ _-]?token|"
     r"access[ _-]?token|totp(?:[ _-]?secret)?)\s*(?::|=|is)\s*\S{6,}"
     r"|\b(?:authorization\s*:\s*bearer|bearer)\s+[A-Za-z0-9._~+/-]{12,}"

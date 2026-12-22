@@ -44,6 +44,9 @@ Run **bulk** for the remaining organizations, then **delta** runs as often as yo
 cutover. Monitor progress and retry failed resources from the migration page. Unmapped
 organizations are reported, never guessed.
 
+Records whose text looks like it carries a credential are skipped and counted as held. See
+[ITGLUE_TEXT_HOLD.md](ITGLUE_TEXT_HOLD.md) for finding and cleaning them up.
+
 ## 4. One-time-password seeds
 
 IT Glue's API returns only the current OTP code, never the seed. For each organization, run
