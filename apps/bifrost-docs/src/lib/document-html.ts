@@ -1,4 +1,4 @@
-import { restrictStyles } from "./document-styles";
+import { hasAuthoredTextColor, restrictStyles } from "./document-styles";
 
 /**
  * Presentation cleanup for imported (IT Glue / Word) document HTML.
@@ -25,7 +25,7 @@ function cleanStyle(element: HTMLElement) {
     }
     // Text colors are an explicit editor feature, not imported typography.
     // Keep them only when the editor's data marker identifies the intent.
-    if (/^color$/i.test(property) && element.tagName === "SPAN" && element.hasAttribute("data-text-color")) return true;
+    if (/^color$/i.test(property) && hasAuthoredTextColor(element)) return true;
     return !DROP_STYLE.test(property);
   });
   if (kept.length) element.setAttribute("style", kept.join("; "));

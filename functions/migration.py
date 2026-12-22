@@ -16,7 +16,7 @@ from bifrost import UserError, context, files, integrations, organizations, tabl
 
 from modules import assets, credential_bindings, docs_access, file_hold, record_journal
 from modules.document_metadata import METADATA_FIELDS
-from modules.docs_secrets import encrypt_with, initialize_keyring, load_keyring
+from modules.docs_secrets import initialize_keyring, load_keyring, source_password_columns
 from modules.itglue_api import ITGlueClient, ITGlueError, attributes, resource_id, scrub_secrets
 from modules.managed_files import complete_signed_upload, signed_upload_headers
 from modules.migration_core import (
@@ -309,6 +309,7 @@ async def _write_audit(
     entity_id: str | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> None:
+    actor, actor_name = docs_access.audit_actor(context)
     await tables.insert(
         AUDIT_TABLE,
         {
@@ -317,8 +318,8 @@ async def _write_audit(
             "entity_type": entity_type,
             "entity_id": entity_id,
             "summary": summary,
-            "actor": str(getattr(context, "user_id", None) or "workflow"),
-            "actor_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
+            "actor": actor or "workflow",
+            "actor_name": actor_name,
             "occurred_at": _now(),
             "metadata": metadata or {},
         },
@@ -1735,27 +1736,20 @@ async def _backfill_document_image_references(
 _KEYRING: Any = None
 
 
-async def password_secret_columns(target_org_id: str, destination_id: str, hydrated: Mapping[str, Any]) -> dict[str, Any]:
-    """Encrypt an IT Glue password's value, notes and one-time-password seed for storage."""
+async def password_secret_columns(
+    target_org_id: str,
+    destination_id: str,
+    hydrated: Mapping[str, Any],
+    existing: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Seal the IT Glue password projection for its destination row."""
     global _KEYRING
     if _KEYRING is None:
         await initialize_keyring()
         _KEYRING = await load_keyring()
-    attrs = attributes(hydrated)
-    payload = {
-        "password": attr(attrs, "password"),
-        "notes": attr(attrs, "notes"),
-        "otp_secret": attr(attrs, "otp_secret", "otp_seed", "totp_secret"),
-    }
-    sealed = encrypt_with(_KEYRING, target_org_id, "docs-passwords", destination_id, payload)
-    return {
-        **sealed,
-        "has_password": bool(payload["password"]),
-        "has_totp": bool(payload["otp_secret"]),
-        # IT Glue's API never returns OTP seeds; flag logins that need re-enrollment.
-        "itglue_otp_enabled": bool(attr(attrs, "otp_enabled", default=False)),
-        "has_notes": bool(payload["notes"]),
-    }
+    return source_password_columns(
+        _KEYRING, target_org_id, "docs-passwords", destination_id, attributes(hydrated), existing or {}
+    )
 
 
 def _domain_row(
@@ -2716,14 +2710,25 @@ async def _process_resource(
             domain_row["restriction_inferred"] = True
             domain_row["restriction_reason"] = "restricted_folder_ancestor"
         restricted = bool(domain_row.get("restricted"))
-        if spec.name == "passwords":
-            domain_row.update(await password_secret_columns(target_org_id, destination_id, hydrated))
         if spec.name == "documents":
             # Review details belong to Docs even when IT Glue refreshes the body.
             domain_row.update({key: destination_data[key] for key in METADATA_FIELDS if key in destination_data})
         if spec.name == "document_folders" and "icon" in destination_data:
             domain_row["icon"] = destination_data["icon"]
-        if spec.table == assets.ASSETS_TABLE and destination is not None:
+        if spec.name == "passwords":
+            async with record_journal.exclusive(target_org_id, "passwords", destination_id):
+                current = await tables.get(spec.table, destination_id)
+                current_data = _data(current)
+                if (current is None and destination is not None) or (
+                    current is not None
+                    and not _is_source_owned_destination(current_data, target_org_id, source_id, spec=spec)
+                ):
+                    raise UserError("Password changed during import. Retry this record.")
+                domain_row.update(
+                    await password_secret_columns(target_org_id, destination_id, hydrated, current_data)
+                )
+                await tables.upsert(spec.table, destination_id, domain_row)
+        elif spec.table == assets.ASSETS_TABLE and destination is not None:
             await _refresh_imported_asset(spec, target_org_id, source_id, destination_id, domain_row)
         else:
             await tables.upsert(spec.table, destination_id, domain_row)

@@ -85,8 +85,9 @@ Table policies enforce grants through the `docs_allowed_types` claim; workflows 
 prefixes its type unlocks (`<org>/itglue/<type>` and `<org>/bifrost/<type>`), which
 the `docs_type_*_file_paths` claims give the file policies, so customer users reach
 only files belonging to granted record types. Manage customer grants in Settings → Customer
-access; `docs_seed_access_defaults` gives organizations without a default documents,
-configurations and locations.
+access. `docs_seed_access_defaults` applies the customer default to organizations that
+follow it. The built-in default omits Passwords. A provider administrator can save a
+different default or grant Passwords to an organization or a person.
 
 Roles are not organization-scoped: a customer-organization user can hold any Docs
 role. Workflows therefore treat the provider organization (or a platform
@@ -135,16 +136,27 @@ restricted managed-file location rather than the general content location.
 Knowledge indexing is deliberately a safe subset: it accepts only non-restricted,
 non-archived document content with a stable citation and rejects a row with
 secret-shaped data. Restricted or otherwise ineligible rows remove any existing
-knowledge entry. The app contract is role-aware full CRUD for supported documentation
-records, with source links, attachment and relationship handling, and an
-Administrator-only migration area. Password values are never edited through table
-writes; they change only through `docs_set_password_secret`.
+knowledge entry. The index uses text from document HTML, including headings,
+list items, link labels and table cells. To refresh existing entries after an
+upgrade, run `docs_sync_knowledge_index` as a Docs Administrator for each
+organization, starting at offset zero and following `next_offset` until it is null.
 
-Knowledge stores clean light-Markdown text converted from the stored document HTML
-(`modules/html_text.py`): headings, list items, table rows and link text remain;
-markup and styling do not. Each inline `bifrost-attachment:` image becomes
-`[Screenshot: ...]` when a description exists, and otherwise a neutral `[Image]`
-placeholder that keeps the author's alt text.
+The app contract is role-aware full CRUD for supported documentation
+records, with source links, attachment and relationship handling, and an
+Administrator-only migration area. Password records are read-only through the
+browser table API. Authorized workflows handle secret edits, revision restores
+and archive changes. Platform administrators retain their recovery policy.
+
+Knowledge stores visible document text using the upstream HTML parser in
+`modules/indexing_core.py`. Headings, list items, table rows and link text remain.
+The parser drops markup, attributes and hidden content. While the
+[file hold](ITGLUE_FILE_HOLD.md) is active, images contribute no text and
+image-only documents have no entry. No descriptions are generated or reused.
+
+The following behavior applies only after a reviewed release of the image hold.
+An inline image can then contribute a `[Screenshot: ...]` description or a neutral
+`[Image]` placeholder. Eligibility checks run before any insertion so an image
+cannot split a sensitive phrase.
 
 Descriptions come from the platform AI (`ai.complete` with the image and a
 structured `description` / `contains_credential` result) and are produced only for

@@ -74,7 +74,7 @@ def test_reveal_is_denied_without_password_grant_or_for_restricted_or_foreign_ro
         asyncio.run(secrets.docs_reveal_secret("pw-1"))
 
 
-def test_editor_sets_secret_and_reader_cannot(monkeypatch, keyring, docs_roles):
+def test_editor_sets_secret_and_reader_cannot(monkeypatch, keyring, docs_roles, password_journal):
     store = _Store({"pw-1": _password_row()})
     monkeypatch.setattr(secrets, "tables", store)
     _customer(monkeypatch, secrets)
@@ -158,7 +158,7 @@ def test_export_reader_returns_only_wanted_valid_seeds():
     assert secrets.read_export_otp_seeds(archive, b"pw", {"1", "3", "4"}) == {"1": "GEZDGNBVGY3TQOJQ"}
 
 
-def test_import_seals_seeds_audits_and_always_deletes_export(monkeypatch, keyring, docs_roles):
+def test_import_seals_seeds_audits_and_always_deletes_export(monkeypatch, keyring, docs_roles, password_journal):
     _customer(monkeypatch, secrets)
     monkeypatch.setattr(secrets, "caller_is_provider", lambda: True)
     async def admin():
@@ -234,3 +234,23 @@ def test_import_requires_provider_admin(monkeypatch, docs_roles):
     docs_roles.members = {"role-admin": set(), "role-editor": set()}
     with pytest.raises(secrets.UserError):
         asyncio.run(secrets.docs_import_otp_seeds("org-a"))
+
+def test_secret_audit_records_the_original_caller_under_run_as(monkeypatch, keyring, docs_roles):
+    docs_roles.members = {"role-admin": set(), "role-editor": set()}
+    store = _Store({"pw-1": _password_row()})
+    monkeypatch.setattr(secrets, "tables", store)
+    _customer(monkeypatch, secrets)
+    ctx = SimpleNamespace(
+        org_id="org-a", user_id="run-as-user", original_user_id="user-1",
+        original_user_name="Casey Original", original_user_is_platform_admin=False,
+        name="Run As Identity", email="runas@example.com",
+        is_platform_admin=False, organization=SimpleNamespace(is_provider=False),
+    )
+    monkeypatch.setattr(secrets, "context", ctx)
+    monkeypatch.setattr(docs_access, "context", ctx)
+
+    asyncio.run(secrets.docs_reveal_secret("pw-1"))
+
+    [event] = [data for table, data in store.inserts if table == "docs-audit-events"]
+    assert event["actor"] == "user-1"
+    assert event["actor_name"] == "Casey Original"

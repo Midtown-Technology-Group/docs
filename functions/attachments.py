@@ -176,6 +176,7 @@ def validate_owned_attachment_storage_path(
 async def _write_audit(
     organization_id: str, event_type: str, attachment_id: str, *, metadata: dict[str, Any] | None = None
 ) -> None:
+    actor, actor_name = docs_access.audit_actor(context)
     await tables.insert(
         AUDIT_TABLE,
         {
@@ -184,8 +185,8 @@ async def _write_audit(
             "entity_type": "attachment",
             "entity_id": attachment_id,
             "summary": event_type.replace(".", " "),
-            "actor": str(getattr(context, "user_id", None) or "workflow"),
-            "actor_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
+            "actor": actor or "workflow",
+            "actor_name": actor_name,
             "occurred_at": _now(),
             "metadata": metadata or {},
         },

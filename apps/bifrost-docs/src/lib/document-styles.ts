@@ -18,3 +18,20 @@ export function restrictStyles(fragment: DocumentFragment | HTMLElement) {
     else element.removeAttribute("style");
   }
 }
+
+export function hasAuthoredTextColor(element: HTMLElement) {
+  return element.tagName === "SPAN" && element.hasAttribute("data-text-color");
+}
+
+export function normalizeLegacyEditorColors(html: string) {
+  if (!/\bcolor\s*:/i.test(html)) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  let changed = false;
+  for (const element of template.content.querySelectorAll<HTMLElement>("[style]")) {
+    if (hasAuthoredTextColor(element) || !element.style?.removeProperty("color")) continue;
+    if (!element.style.length) element.removeAttribute("style");
+    changed = true;
+  }
+  return changed ? template.innerHTML : html;
+}

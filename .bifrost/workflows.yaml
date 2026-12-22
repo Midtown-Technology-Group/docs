@@ -749,6 +749,17 @@ workflows:
     access_level: role_based
     role_names: ["Bifrost Docs Editor", "Bifrost Docs Administrator"]
     timeout_seconds: 120
+  b233e271-3d1b-429d-8a9a-0e4a81ba882c:
+    id: b233e271-3d1b-429d-8a9a-0e4a81ba882c
+    name: docs_set_password_archived
+    path: functions/revisions.py
+    function_name: docs_set_password_archived
+    type: workflow
+    description: "Archive or unarchive a password record."
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ["Bifrost Docs Editor", "Bifrost Docs Administrator"]
+    timeout_seconds: 120
   f4795207-bbf5-5950-845b-13a8a1f93ef0:
     id: f4795207-bbf5-5950-845b-13a8a1f93ef0
     name: docs_list_revisions

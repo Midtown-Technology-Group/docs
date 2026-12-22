@@ -198,11 +198,8 @@ async def _check_name_available(name: str, *, excluding: str | None = None) -> N
 
 
 def _actor() -> tuple[str, str | None]:
-    actor = str(getattr(context, "original_user_id", None) or getattr(context, "user_id", None) or "workflow")
-    actor_name = getattr(context, "original_user_name", None)
-    if not actor_name and not getattr(context, "original_user_id", None):
-        actor_name = getattr(context, "name", None) or getattr(context, "email", None)
-    return actor, str(actor_name) if actor_name else None
+    actor, actor_name = docs_access.audit_actor(context)
+    return actor or "workflow", actor_name
 
 
 def _audit(operation: str, type_id: str, source_system: str, field_count: int, active: bool) -> dict[str, Any]:

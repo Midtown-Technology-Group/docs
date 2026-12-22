@@ -15,6 +15,7 @@ SOURCES = (
     ("docs-configurations", "configurations", "Copying configurations"),
     ("docs-flexible-assets", "flexible-assets", "Copying custom assets"),
 )
+COMPLETIONS_TABLE = "docs-upgrade-completions"
 PAGE_SIZE = 200
 TYPES = "docs-flexible-asset-types"
 SEED_TYPE = {
@@ -278,6 +279,23 @@ async def _transfer(table: str, kind: str, type_ids: set[str], *, verify: bool):
         yield len(batch)
 
 
+async def _publish_completion() -> None:
+    """Mirror the verified version without exposing the private migration row."""
+    marker = {"upgrade": VERSION}
+    row = await tables.get(COMPLETIONS_TABLE, UPGRADE_ID)
+    if row is None:
+        try:
+            await tables.insert(COMPLETIONS_TABLE, marker, id=UPGRADE_ID)
+            return
+        except Exception:
+            # Another status call may have published while we were inserting.
+            row = await tables.get(COMPLETIONS_TABLE, UPGRADE_ID)
+            if row is None:
+                raise
+    if row.data != marker:
+        raise UserError("The Docs upgrade completion marker is invalid.")
+
+
 async def _run(previous: dict) -> dict:
     # Create-only deterministic attempt IDs let simultaneous clicks converge.
     number = int(previous.get("attempt", 0)) + 1
@@ -318,12 +336,13 @@ async def _run(previous: dict) -> dict:
         if run["processed"] != run["total"] or await _count(ASSETS_TABLE) != count:
             raise UserError("Asset counts changed during the upgrade. Review the source tables and retry.")
         await progress(state="verified", phase="Verified")
-        # This one marker opens both the workflow gate and direct table policies.
+        # Commit verification before publishing readiness to Docs roles.
         await tables.insert(UPGRADES_TABLE, {**run, "state": "complete", "phase": "Verified"}, id=UPGRADE_ID)
     except Exception as exc:
         message = str(exc) if isinstance(exc, UserError) else "The upgrade stopped. Check the execution and retry."
         await progress(state="failed", message=message)
         raise
+    await _publish_completion()
     return _public({**run, "state": "complete", "phase": "Verified"}, True)
 
 
@@ -331,6 +350,8 @@ async def _run(previous: dict) -> dict:
 async def docs_upgrade_status() -> dict:
     await docs_access.require_docs_user()
     if await is_ready():
+        # Also backfill installs that completed before the public marker existed.
+        await _publish_completion()
         return _public({"state": "complete"}, False)
     admin = docs_access.caller_is_provider() and await docs_access.caller_is_docs_admin()
     run = await _latest(check_execution=admin)
@@ -340,6 +361,7 @@ async def docs_upgrade_status() -> dict:
             # Any Docs user's first visit can initialize a blank install. No
             # legacy data, access grants or migration jobs are modified here.
             await _initialize_empty()
+            await _publish_completion()
             return _public({"state": "complete"}, admin)
     return _public(run if admin else {"state": "required"}, admin)
 
@@ -384,6 +406,7 @@ async def _initialize_empty() -> None:
 async def docs_run_upgrade() -> dict:
     await docs_access.require_provider_admin("Upgrading Docs")
     if await is_ready():
+        await _publish_completion()
         return _public({"state": "complete"}, True)
     previous = await _latest()
     if previous["state"] in {"running", "complete"}:

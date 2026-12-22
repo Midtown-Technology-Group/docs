@@ -205,6 +205,18 @@ def test_sync_inlines_a_new_description_and_caches_it_by_sha(env) -> None:
 
 
 @pytest.mark.descriptions_released
+def test_released_image_only_document_can_be_described(env) -> None:
+    _image(env, "img-1", PNG)
+    _document(env, ["img-1"], content='<img src="bifrost-attachment:img-1">')
+
+    result = asyncio.run(indexing.sync_document_index(ORG, "document-1"))
+
+    assert result.indexed is True and result.described == 1
+    assert env.knowledge.stored[-1]["content"].startswith("[Screenshot:")
+    assert len(env.ai.calls) == 1
+
+
+@pytest.mark.descriptions_released
 def test_cache_hit_skips_both_file_read_and_ai(env) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -359,6 +371,7 @@ def test_unreadable_image_never_fails_the_sync(env) -> None:
     assert env.ai.calls == []
 
 
+@pytest.mark.descriptions_released
 def test_unexpected_image_error_never_fails_the_sync(env, monkeypatch) -> None:
     _image(env, "img-1", PNG)
     _document(env, ["img-1"])
@@ -402,6 +415,7 @@ def test_restricted_documents_are_never_described(env) -> None:
         {"storage_path": "org-b/itglue/documents/x/y.png"},
     ],
 )
+@pytest.mark.descriptions_released
 def test_ineligible_images_get_a_placeholder_without_ai(env, overrides) -> None:
     _image(env, "img-1", PNG, **overrides)
     _document(env, ["img-1"])
@@ -413,6 +427,7 @@ def test_ineligible_images_get_a_placeholder_without_ai(env, overrides) -> None:
     assert "[Image]" in env.knowledge.stored[-1]["content"]
 
 
+@pytest.mark.descriptions_released
 def test_digest_or_signature_mismatch_is_never_described(env) -> None:
     _image(env, "img-1", PNG, sha256=_sha(b"different"))
     _image(env, "img-2", b"GIF89a-not-a-png", sha256=_sha(b"GIF89a-not-a-png"))

@@ -5,8 +5,8 @@ optional grants for individual users, unioned. Provider staff see
 every type. Table policies enforce grants through the ``docs_allowed_types``
 claim; workflows use ``modules.docs_access.allowed_types``.
 
-A customer default (everything, until an administrator narrows it) applies to
-every organization that follows it. An organization either follows the default
+A customer default applies to every organization that follows it. The built-in
+default omits Passwords. An organization either follows the default
 or keeps custom organization-wide types; the organization-wide rows are always
 materialized, because claims cannot inherit. Organizations configured before
 defaults existed count as custom until reset.
@@ -27,6 +27,7 @@ from modules.migration_core import stable_id
 PRINCIPAL_KINDS = {"organization", "user"}
 MODES = {"default", "custom"}
 _CONCURRENCY = 20
+_PREVIOUS_BUILT_IN_DEFAULT = ("documents", "domains", ALL_ASSETS, "locations", "passwords", "ssl-certificates")
 
 
 def _field(item: Any, name: str) -> Any:
@@ -152,12 +153,17 @@ async def _all_rows(where: dict[str, Any]) -> list[Any]:
         offset += len(batch)
 
 
-async def _default_types() -> list[str]:
-    """The customer default; everything until an administrator saves a narrower one."""
+async def _saved_default_types() -> list[str] | None:
     rows = await _all_rows({"principal_kind": DEFAULT_PRINCIPAL})
     if not rows:
-        return sorted(DEFAULT_CUSTOMER_TYPES)
+        return None
     return sorted({str(_field(row.data, "type_key") or "") for row in rows} - {"", "none"})
+
+
+async def _default_types() -> list[str]:
+    """Return the administrator's saved customer default or the built-in default."""
+    saved = await _saved_default_types()
+    return sorted(DEFAULT_CUSTOMER_TYPES) if saved is None else saved
 
 
 async def _org_mode(organization_id: str) -> str:
@@ -205,15 +211,32 @@ def _following(org_ids: list[str], modes: dict[str, str], types: dict[str, list[
     return [org_id for org_id in org_ids if modes.get(org_id) == "default" or (org_id not in modes and org_id not in types)]
 
 
+def _passwords_review_reason(mode: str | None, type_keys: list[str], using_built_in_default: bool) -> str | None:
+    if "passwords" not in type_keys or mode == "custom":
+        return None
+    if mode != "default":
+        return "no_confirmed_access_mode"
+    # An interrupted custom save may have changed the grants without updating the mode.
+    if using_built_in_default and sorted(type_keys) != sorted(_PREVIOUS_BUILT_IN_DEFAULT):
+        return "grants_differ_from_previous_default"
+    return None
+
+
 @workflow(name="docs_customer_access_defaults", description="The customer default record types and whether each customer organization follows it.", category="Bifrost Docs")
 async def docs_customer_access_defaults() -> dict[str, Any]:
     await _require_access_admin()
-    default_types = await _default_types()
+    saved = await _saved_default_types()
+    default_types = sorted(DEFAULT_CUSTOMER_TYPES) if saved is None else saved
     modes, types = await _modes_by_org()
     orgs = []
     for org_id, name in await _customer_organizations():
-        mode = modes.get(org_id) or ("custom" if org_id in types else "default")
-        orgs.append({"id": org_id, "name": name, "mode": mode, "type_keys": sorted(types.get(org_id, [])) if mode == "custom" else default_types})
+        stored_mode = modes.get(org_id)
+        stored_types = sorted(types.get(org_id, []))
+        mode = stored_mode or ("custom" if org_id in types else "default")
+        review_reason = _passwords_review_reason(stored_mode, stored_types, saved is None)
+        orgs.append({"id": org_id, "name": name, "mode": mode,
+                     "type_keys": stored_types if mode == "custom" or review_reason else default_types,
+                     "passwords_review_reason": review_reason})
     return {"default_types": default_types, "organizations": orgs}
 
 
@@ -223,7 +246,7 @@ async def docs_set_customer_default(type_keys: list[str]) -> dict[str, Any]:
     keys = _clean_keys(type_keys)
     provider = _provider_org_id()
     existing = await _all_rows({"principal_kind": DEFAULT_PRINCIPAL})
-    wanted = keys or ["none"]  # a marker, so an empty default stays empty instead of meaning "everything"
+    wanted = keys or ["none"]  # Keep an explicitly empty default distinct from the built-in default.
     for key in wanted:
         await tables.upsert(GRANTS_TABLE, stable_id(provider, "type-grant-default", key), {
             "organization_id": provider, "principal_kind": DEFAULT_PRINCIPAL, "principal_id": provider,
@@ -265,10 +288,13 @@ async def docs_seed_access_defaults(dry_run: bool = False) -> dict[str, Any]:
     await assets.require_ready()
     if not caller_is_provider():
         raise UserError("Customer access is managed in the provider organization")
-    default_types = await _default_types()
+    saved = await _saved_default_types()
+    default_types = sorted(DEFAULT_CUSTOMER_TYPES) if saved is None else saved
     modes, types = await _modes_by_org()
     following = _following([org_id for org_id, _ in await _customer_organizations()], modes, types)
-    stale = [org_id for org_id in following if sorted(types.get(org_id, [])) != sorted(default_types) or modes.get(org_id) != "default"]
+    stale = [org_id for org_id in following
+             if not _passwords_review_reason(modes.get(org_id), types.get(org_id, []), saved is None)
+             and (sorted(types.get(org_id, [])) != default_types or modes.get(org_id) != "default")]
     if not dry_run:
         await _apply_default(stale, default_types)
     return {"seeded": len(stale), "following": len(following), "dry_run": dry_run, "default_types": default_types}

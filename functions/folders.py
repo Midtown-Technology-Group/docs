@@ -133,6 +133,7 @@ def _ancestor_ids(folders: dict[str, dict[str, Any]], parent_id: str | None) -> 
 async def _write_audit(
     organization_id: str, event_type: str, folder_id: str, metadata: dict[str, Any]
 ) -> None:
+    actor, actor_name = docs_access.audit_actor(context)
     await tables.insert(
         AUDIT_TABLE,
         {
@@ -141,8 +142,8 @@ async def _write_audit(
             "entity_type": "document_folder",
             "entity_id": folder_id,
             "summary": event_type.replace(".", " "),
-            "actor": str(getattr(context, "user_id", None) or "workflow"),
-            "actor_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
+            "actor": actor or "workflow",
+            "actor_name": actor_name,
             "occurred_at": _now(),
             "metadata": metadata,
         },

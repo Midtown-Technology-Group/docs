@@ -1078,54 +1078,6 @@ tables:
           - call: has_role
             args:
             - Bifrost Docs Administrator
-    - name: docs_tenant_editor_write_unrestricted_by_type
-      description: Editors can change unrestricted content; restricted content remains administrator-only. Customer users also need an asset-type grant.
-      actions:
-      - create
-      - update
-      - delete
-      when:
-        and:
-        - or:
-          - and:
-            - user: is_provider_org
-            - or:
-              - *id001
-              - and:
-                - or:
-                  - not:
-                      in:
-                      - user: user_id
-                      - claims: docs_staff_types_limited
-                  - in:
-                    - passwords
-                    - claims: docs_staff_types
-                - or:
-                  - not:
-                      in:
-                      - user: user_id
-                      - claims: docs_staff_orgs_limited
-                  - in:
-                    - row: organization_id
-                    - claims: docs_staff_orgs
-          - and:
-            - eq:
-              - row: organization_id
-              - user: organization_id
-            - in:
-              - passwords
-              - claims: docs_allowed_types
-        - or:
-          - call: has_role
-            args:
-            - Bifrost Docs Administrator
-          - and:
-            - call: has_role
-              args:
-              - Bifrost Docs Editor
-            - eq:
-              - row: restricted
-              - false
   ed8898c9-f3f2-4094-bb58-d790a2b2e216:
     id: ed8898c9-f3f2-4094-bb58-d790a2b2e216
     name: docs-password-folders
@@ -2635,6 +2587,30 @@ tables:
         type: int
     policies:
     - *asset003
+  c7aa4f0d-0d97-45ec-a117-4c6fd0a1b50d:
+    id: c7aa4f0d-0d97-45ec-a117-4c6fd0a1b50d
+    name: docs-upgrade-completions
+    description: Verified upgrade versions without migration details.
+    schema:
+      columns:
+      - name: upgrade
+        type: string
+    policies:
+    - *asset003
+    - name: docs_upgrade_completions_read
+      actions:
+      - read
+      when:
+        or:
+        - call: has_role
+          args:
+          - Bifrost Docs Reader
+        - call: has_role
+          args:
+          - Bifrost Docs Editor
+        - call: has_role
+          args:
+          - Bifrost Docs Administrator
   0da03840-81ef-4d64-b2a3-0f0d507a0249:
     id: 0da03840-81ef-4d64-b2a3-0f0d507a0249
     name: docs-navigation

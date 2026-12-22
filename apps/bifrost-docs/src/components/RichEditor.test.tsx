@@ -1,17 +1,23 @@
 import "@testing-library/jest-dom/vitest";
+import { EditorView } from "@codemirror/view";
+import type { Editor } from "@tiptap/react";
+import DOMPurify from "dompurify";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RichEditor } from "./RichEditor";
 import { RichContent } from "./RichContent";
+import { RichField } from "./RichField";
+import { clearDataCache } from "@/lib/data";
 
 const managedImageMocks = vi.hoisted(() => ({
   get: vi.fn(),
+  query: vi.fn(),
   download: vi.fn(),
 }));
 
 vi.mock("bifrost", () => ({
-  tables: { get: managedImageMocks.get },
+  tables: { get: managedImageMocks.get, query: managedImageMocks.query },
   files: { download: managedImageMocks.download },
 }));
 
@@ -24,11 +30,13 @@ if (!Range.prototype.getClientRects) {
 }
 
 describe("RichEditor", () => {
-  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   beforeEach(() => {
     managedImageMocks.get.mockReset();
+    managedImageMocks.query.mockReset().mockResolvedValue({ documents: [] });
     managedImageMocks.download.mockReset();
+    clearDataCache();
   });
 
   it("round-trips inline references through HTML without storing resolved names", async () => {
@@ -42,6 +50,105 @@ describe("RichEditor", () => {
     const html = onChange.mock.calls.at(-1)?.[0];
     expect(html).toContain('data-docs-record="locations:site"');
     expect(html).not.toMatch(/Current office|Old office/);
+  });
+
+  it.each(["document", "rich field"])("replaces the typed @ query with a record chip in a %s", async surface => {
+    managedImageMocks.query.mockImplementation(async (table, { where }) => ({ documents: table === "docs-locations" && where.name ? [
+      { id: "a", data: { name: "Brother Annex", organization_id: "org" } },
+      { id: "b", data: { name: "Brother Office", organization_id: "org" } },
+      { id: "foreign", data: { name: "Brother Site", organization_id: "other" } },
+    ] : [] }));
+    managedImageMocks.get.mockResolvedValue({ id: "b", data: { name: "Brother Office", organization_id: "org" } });
+    const onChange = vi.fn();
+    render(surface === "document"
+      ? <RichEditor label="Content" authoredHtml organizationId="org" value="<p>Visit today</p>" onChange={onChange} />
+      : <RichField label="Content" rich organizationId="org" value="Visit today" onChange={onChange} />);
+    const input = await screen.findByRole("textbox", { name: "Content" }) as HTMLElement & { editor: Editor };
+    act(() => {
+      input.focus();
+      input.editor.chain().setTextSelection(7).insertContent("@").run();
+    });
+    expect(await screen.findByText("Type to find a record")).toBeInTheDocument();
+    expect(managedImageMocks.query).not.toHaveBeenCalled();
+    act(() => { input.editor.commands.insertContent("Brother"); });
+    await screen.findByRole("option", { name: /Brother Office/ });
+    expect(screen.queryByRole("option", { name: /Brother Site/ })).toBeNull();
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange.mock.lastCall?.[0]).toBe('<p>Visit <span data-docs-record="locations:b">Linked record</span> today</p>');
+    expect(screen.queryByRole("listbox", { name: "Record suggestions" })).toBeNull();
+    expect(managedImageMocks.query.mock.calls.every(([, params]) => params.where.organization_id === "org")).toBe(true);
+  });
+
+  it("dismisses @ suggestions with Escape and leaves email addresses as text", async () => {
+    render(<RichEditor label="Content" organizationId="org" value="" onChange={vi.fn()} />);
+    const input = await screen.findByRole("textbox", { name: "Content" }) as HTMLElement & { editor: Editor };
+    act(() => { input.focus(); input.editor.commands.insertContent("Person@example.com"); });
+    expect(screen.queryByRole("listbox", { name: "Record suggestions" })).toBeNull();
+    act(() => { input.editor.commands.insertContent(" @"); });
+    expect(await screen.findByRole("listbox", { name: "Record suggestions" })).toBeInTheDocument();
+    expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
+    expect(screen.queryByRole("listbox", { name: "Record suggestions" })).toBeNull();
+    act(() => { input.editor.commands.insertContent("later"); });
+    expect(input).toHaveTextContent("Person@example.com @later");
+    expect(screen.queryByRole("listbox", { name: "Record suggestions" })).toBeNull();
+    expect(managedImageMocks.query).not.toHaveBeenCalled();
+  });
+
+  it("filters and appends mention results while scrolling inside the editor dialog", async () => {
+    const documents = Array.from({ length: 11 }, (_, index) => ({
+      id: `doc-${index}`, data: { name: `Brother Authorization ${String(index).padStart(2, "0")}`, organization_id: "org" },
+    }));
+    managedImageMocks.query.mockImplementation(async (table, { where, limit, offset }) => ({
+      documents: table === "docs-documents" && where.name ? documents.slice(offset, offset + limit) : [],
+    }));
+    const onChange = vi.fn();
+    render(<dialog open><RichEditor label="Content" organizationId="org" documentId="doc-0" value="" onChange={onChange} /></dialog>);
+    const input = await screen.findByRole("textbox", { name: "Content" }) as HTMLElement & { editor: Editor };
+    act(() => { input.focus(); input.editor.commands.insertContent("@"); });
+    await screen.findByRole("listbox", { name: "Record suggestions" });
+    fireEvent.keyDown(input, { key: "ArrowDown", altKey: true });
+    expect(screen.getByRole("button", { name: "More record types" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Documents" })).toHaveAttribute("aria-pressed", "true");
+    act(() => { input.editor.commands.insertContent("Brother Authorization"); });
+    const first = await screen.findByRole("option", { name: /Authorization 01/ });
+    const list = screen.getByRole("listbox", { name: "Record suggestions" });
+    expect(screen.getByRole("dialog")).toContainElement(list);
+    fireEvent.click(screen.getByRole("button", { name: "More record types" }));
+    expect(screen.getByRole("button", { name: "Locations" })).toBeVisible();
+    expect(first).toBeVisible();
+    expect(first).not.toHaveTextContent("Document");
+    fireEvent.click(screen.getByRole("button", { name: "More record types" }));
+    expect(screen.queryByRole("option", { name: /Authorization 00/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /Authorization 10/ })).toBeNull();
+    Object.defineProperties(list, { clientHeight: { value: 180 }, scrollHeight: { value: 320 } });
+    list.scrollTop = 140;
+    fireEvent.scroll(list);
+    await screen.findByRole("option", { name: /Authorization 10/ });
+    expect(screen.getByRole("option", { name: /Authorization 01/ })).toBe(first);
+    expect(list.scrollTop).toBe(140);
+    expect(managedImageMocks.query.mock.calls.every(([table]) => table === "docs-documents")).toBe(true);
+    expect(managedImageMocks.query.mock.calls.filter(([, options]) => options.where.name?.starts_with).map(([, options]) => options.offset)).toEqual([0, 9, 10]);
+    fireEvent.click(await screen.findByRole("option", { name: /Authorization 10/ }));
+    expect(onChange.mock.lastCall?.[0]).toContain('data-docs-record="documents:doc-10"');
+    expect(screen.queryByRole("listbox", { name: "Record suggestions" })).toBeNull();
+  });
+
+  it("lets imported text inherit the theme in the editor and keeps explicit text colors", async () => {
+    const onChange = vi.fn();
+    const html = '<p><span style="color: #000000"><strong>Authorization form</strong></span> '
+      + '<span data-text-color="red" style="color: red">Required</span></p>';
+    render(<RichEditor label="Content" value={html} onChange={onChange} />);
+    const text = await screen.findByText("Authorization form");
+    expect(text.closest("[style]")).toBeNull();
+    expect(screen.getByText("Required")).toHaveStyle({ color: "rgb(255, 0, 0)" });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Heading 2" }));
+    await waitFor(() => expect(onChange.mock.lastCall?.[0]).toContain("<strong>Authorization form</strong>"));
+    expect(onChange.mock.lastCall?.[0]).not.toMatch(/#000000|rgb\(0, 0, 0\)/);
   });
 
   it("keeps advanced formatting discoverable in a compact phone menu", async () => {
@@ -112,6 +219,42 @@ describe("RichEditor", () => {
     const reader = render(<RichContent authoredHtml html={saved} organizationId="org" />);
     await waitFor(() => expect(reader.container.querySelector(".rich-content div[style]")).toHaveStyle({ paddingTop: "16px" }));
     expect(reader.container.querySelector("td span")).toHaveStyle({ borderRadius: "6px" });
+  });
+
+  it("blocks editing when saved HTML cannot be parsed and recovers when a readable document opens", async () => {
+    const sanitize = vi.spyOn(DOMPurify, "sanitize").mockImplementation(() => { throw new Error("Parser failed"); });
+    const onChange = vi.fn();
+    const view = render(<RichEditor authoredHtml label="Content" value="<p>Original</p>" onChange={onChange} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The original content has been preserved");
+    expect(view.container.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+
+    sanitize.mockRestore();
+    view.rerender(<RichEditor authoredHtml label="Content" value="<p>Readable document</p>" onChange={onChange} />);
+    expect(await screen.findByText("Readable document")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps rejected replacement HTML open without updating the document", async () => {
+    const onChange = vi.fn();
+    const view = render(<RichEditor authoredHtml label="Content" value="<p>Original</p>" onChange={onChange} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Code view" }));
+    const source = EditorView.findFromDOM(screen.getByLabelText("Document HTML").closest(".cm-editor")!)!;
+    const fragmentPurifier: { sanitize(html: string, config: { RETURN_DOM_FRAGMENT: true }): DocumentFragment | null } = DOMPurify;
+    const sanitize = vi.spyOn(fragmentPurifier, "sanitize").mockReturnValue(null);
+    act(() => source.dispatch({ changes: { from: 0, to: source.state.doc.length, insert: "<p>Replacement</p>" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Your document has been preserved");
+    expect(screen.getByLabelText("Document HTML")).toBeInTheDocument();
+    expect(source.state.doc.toString()).toBe("<p>Replacement</p>");
+    expect(onChange).not.toHaveBeenCalled();
+
+    sanitize.mockRestore();
+    fireEvent.click(screen.getByText("Cancel", { selector: "button" }));
+    expect(view.container.querySelector(".ProseMirror")).toHaveTextContent("Original");
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("renders the toolbar and initial content", async () => {

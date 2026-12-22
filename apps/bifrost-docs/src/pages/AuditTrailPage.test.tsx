@@ -88,6 +88,23 @@ describe("Audit trail presentation", () => {
     expect(screen.queryByText("configuration.safety_check_completed")).not.toBeInTheDocument();
   });
 
+  it("labels past and current export link issuance and keeps the original event code", async () => {
+    mocks.query.mockResolvedValue({
+      table_id: "audit-table",
+      documents: [
+        { ...record, data: { ...record.data, event_type: "export.downloaded", summary: "Downloaded an organization export" } },
+        { id: recordId, data: { ...record.data, event_type: "export.download_link_issued", summary: "Export download link issued" } },
+      ],
+      total: 2,
+    });
+    render(<AuditTrailPage />);
+    const historical = await screen.findByText("Export download link issued (legacy)");
+    expect(screen.getByText("Export download link issued")).toBeVisible();
+    expect(screen.queryByText("Downloaded an organization export")).not.toBeInTheDocument();
+    fireEvent.click(historical.closest("button")!);
+    expect(screen.getByText("export.downloaded")).toBeVisible();
+  });
+
   it("keeps organization names in the global audit list without showing raw organization IDs", async () => {
     render(<AuditTrailPage global />);
     const table = await screen.findByRole("table", { name: "Audit trail" });

@@ -50,6 +50,8 @@ import { richImageError } from "@/lib/rich-image";
 import { createAuthoredHtml } from "@/lib/authored-html";
 import { AuthoredHtmlControls } from "./AuthoredHtmlControls";
 import { BfActionMenu } from "./bifrost/BfActionMenu";
+import { dismissRecordSuggestions, insertRecordReference, recordSuggestions } from "./RecordSuggestions";
+import { normalizeLegacyEditorColors } from "@/lib/document-styles";
 
 const MANAGED_IMAGE_REFERENCE = /^bifrost-(?:attachment|pending):[^\s"'<>]+$/;
 const MANAGED_ATTACHMENT_REFERENCE = /^bifrost-attachment:([^\s"'<>]+)$/;
@@ -298,7 +300,7 @@ function Toolbar({ organizationId, documentId, openHtml, editor, onImageUpload, 
     {choosing && organizationId && <SearchDialog container={toolbar.current?.closest("dialog")} open onOpenChange={setChoosing} organizationScope={organizationId}
       excludedRecord={documentId ? { kind: "documents", id: documentId } : undefined} title="Insert record"
       onSelect={result => {
-        editor.chain().focus().insertContent({ type: "recordReference", attrs: { reference: `${result.kind}:${result.id}` } }).run();
+        insertRecordReference(editor, result);
         setChoosing(false);
       }} />}
     {videoError && <p className="rich-image-error" role="alert">{videoError}</p>}
@@ -330,11 +332,14 @@ export function RichEditor({
 }) {
   const labelId = useId();
   const [htmlTools] = useState(() => authoredHtml ? createAuthoredHtml() : null);
+  const [htmlLoadFailed, setHtmlLoadFailed] = useState(false);
   const [sourceMode, setSourceMode] = useState<"paste" | "code" | null>(null);
   const previewMap = useRef(new Map<string, string>());
   const objectUrls = useRef(new Set<string>());
   const hydrationVersion = useRef(0);
   const previousOrganizationId = useRef(organizationId);
+  const mentionScope = useRef({ organizationId, documentId });
+  mentionScope.current = { organizationId, documentId };
   const suppressUpdate = useRef(false);
   const uploadRef = useRef(onImageUpload);
   const editorRef = useRef<Editor | null>(null);
@@ -371,7 +376,11 @@ export function RichEditor({
     return preview;
   }
   function parseHtml(activeEditor: Editor, html: string) {
-    return htmlTools ? htmlTools.parse(activeEditor, html, imageSource) : editorHtmlForManagedImages(html, previewMap.current);
+    return htmlTools ? htmlTools.parse(activeEditor, html, imageSource) : legacyEditorHtml(html);
+  }
+
+  function legacyEditorHtml(html: string) {
+    return editorHtmlForManagedImages(normalizeLegacyEditorColors(html), previewMap.current);
   }
   const insertImageFiles = async (view: Editor["view"], files: File[]) => {
     const upload = uploadRef.current;
@@ -434,7 +443,7 @@ export function RichEditor({
           transientPasteSources.current.delete(preview);
           rememberPreview(src, preview);
           if (/^data:image/i.test(image.source)) embedded.push(file);
-          onChange(serializedManagedImageHtml(activeEditor.getHTML(), previewMap.current, transientPasteSources.current));
+          if (activeEditor.isEditable) onChange(serializedManagedImageHtml(activeEditor.getHTML(), previewMap.current, transientPasteSources.current));
         } catch (uploadError) {
           // Keep the failed image at its original position, but omit its local
           // placeholder/preview from serialized content and show the alert.
@@ -455,6 +464,7 @@ export function RichEditor({
         ...(htmlTools?.extensions ?? []),
         VideoEmbed,
         recordNode(),
+        recordSuggestions(() => mentionScope.current),
         TiptapLink.configure({ openOnClick: false }),
         Image.configure({ inline: false }),
         Table.configure({ resizable: true }),
@@ -463,17 +473,23 @@ export function RichEditor({
         TableCell,
         Placeholder.configure({ placeholder }),
       ],
-      content: htmlTools ? "" : editorHtmlForManagedImages(value, previewMap.current),
+      content: htmlTools ? "" : legacyEditorHtml(value),
       onBeforeCreate: ({ editor: active }) => {
-        if (htmlTools) active.options.content = htmlTools.parse(active, value, imageSource).toJSON();
+        if (!htmlTools) return;
+        const content = htmlTools.parse(active, value, imageSource);
+        if (content) active.options.content = content.toJSON();
+        else {
+          active.options.editable = false;
+          setHtmlLoadFailed(true);
+        }
       },
       editable: true,
       immediatelyRender: false,
       onUpdate: ({ editor: updated }) => {
-        if (!suppressUpdate.current) onChange(serializedManagedImageHtml(updated.getHTML(), previewMap.current, transientPasteSources.current));
+        if (updated.isEditable && !suppressUpdate.current) onChange(serializedManagedImageHtml(updated.getHTML(), previewMap.current, transientPasteSources.current));
       },
       editorProps: {
-        attributes: { "aria-label": label },
+        attributes: { "aria-label": label, role: "textbox", "aria-multiline": "true", "aria-autocomplete": "list" },
         handlePaste: (view, event) => {
           if (!uploadRef.current) return false;
           const clipboard = event.clipboardData;
@@ -496,15 +512,29 @@ export function RichEditor({
   editorRef.current = editor;
 
   useEffect(() => {
+    if (editor) dismissRecordSuggestions(editor);
+  }, [editor, organizationId, documentId]);
+
+  useEffect(() => {
     if (!editor) return;
     if (previousOrganizationId.current !== organizationId) {
       for (const reference of [...previewMap.current.keys()]) releasePreview(reference);
       previousOrganizationId.current = organizationId;
     }
-    if (serializedManagedImageHtml(editor.getHTML(), previewMap.current, transientPasteSources.current) !== value && !editor.isFocused) {
+    if (!editor.isFocused && (!editor.isEditable || serializedManagedImageHtml(editor.getHTML(), previewMap.current, transientPasteSources.current) !== value)) {
+      const content = parseHtml(editor, value);
+      if (content === null) {
+        editor.setEditable(false, false);
+        setHtmlLoadFailed(true);
+        return;
+      }
       suppressUpdate.current = true;
-      editor.chain().setMeta("addToHistory", false).setContent(parseHtml(editor, value), { emitUpdate: false }).run();
+      editor.chain().setMeta("addToHistory", false).setContent(content, { emitUpdate: false }).run();
       suppressUpdate.current = false;
+      if (!editor.isEditable) {
+        editor.setEditable(true, false);
+        setHtmlLoadFailed(false);
+      }
     }
     const currentReferences = managedImageReferences(value);
     for (const reference of [...previewMap.current.keys()]) {
@@ -513,7 +543,7 @@ export function RichEditor({
   }, [editor, organizationId, value]);
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || !editor.isEditable) return;
     const version = hydrationVersion.current + 1;
     hydrationVersion.current = version;
     let active = true;
@@ -588,6 +618,7 @@ export function RichEditor({
   }, []);
 
   if (!editor) return null;
+  if (htmlLoadFailed) return <p role="alert">Could not open the document for editing. The original content has been preserved.</p>;
   return (
     <div className="rich-editor">
       <span className="rich-editor-label" id={labelId}>
@@ -601,8 +632,14 @@ export function RichEditor({
         mode={sourceMode}
         getSource={() => serializedManagedImageHtml(editor.getHTML(), previewMap.current, transientPasteSources.current)}
         renderPreview={(html) => htmlTools.preview(editor, html)}
-        onInsert={(html) => editor.commands.insertContent(htmlTools.parse(editor, html, imageSource).content.toJSON() ?? [])}
-        onReplace={(html) => editor.commands.setContent(parseHtml(editor, html))}
+        onInsert={(html) => {
+          const content = htmlTools.parse(editor, html, imageSource);
+          return content !== null && editor.commands.insertContent(content.content.toJSON() ?? []);
+        }}
+        onReplace={(html) => {
+          const content = htmlTools.parse(editor, html, imageSource);
+          return content !== null && editor.commands.setContent(content);
+        }}
         onClose={() => { setSourceMode(null); onHtmlOpenChange?.(false); editor.commands.focus(); }}
       />}
       <div hidden={Boolean(sourceMode)}><EditorOrganization.Provider value={organizationId ?? ""}><EditorContent editor={editor} aria-labelledby={labelId} /></EditorOrganization.Provider></div>

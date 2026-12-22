@@ -1147,19 +1147,28 @@ describe("Bifrost Docs write access and confirmations", () => {
     ));
   });
 
-  it("offers archive for passwords like other record lists", async () => {
-    mocks.viewer = { is_superuser: false, roles: ["Bifrost Docs Administrator"] };
+  it.each([true, false])("routes password archive state %s through the Editor workflow", async (archived) => {
+    const action = archived ? "Archive" : "Restore";
+    mocks.viewer = { is_superuser: false, roles: ["Bifrost Docs Editor"] };
     mocks.query.mockImplementation(async (table: string) => table === "docs-passwords"
       ? { documents: [
-        { id: "password-metadata", data: { name: "VPN account", username: "operator" } },
+        { id: "password-metadata", data: { name: "VPN account", username: "operator", archived: !archived } },
       ], total: 1 }
       : { documents: [], total: 0 });
     renderApp("/browse?type=passwords");
 
     await screen.findByText("VPN account");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select row password-metadata" }));
-    expect(screen.getByRole("button", { name: "Archive selected" })).toBeInTheDocument();
-    // Archived passwords are hidden unless asked for.
+    if (!archived) fireEvent.click(screen.getByRole("switch", { name: "Show archived" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row password-metadata" }));
+    fireEvent.click(screen.getByRole("button", { name: `${action} selected` }));
+    const confirmation = await screen.findByRole("dialog", { name: `${action} selected passwords?` });
+    fireEvent.click(within(confirmation).getByRole("button", { name: `${action} 1 password` }));
+
+    expect(mocks.mutate).toHaveBeenCalledWith(
+      "functions/revisions.py::docs_set_password_archived",
+      { password_id: "password-metadata", archived },
+    );
+    expect(mocks.update).not.toHaveBeenCalled();
     const passwordQuery = mocks.query.mock.calls.find(([table]) => table === "docs-passwords");
     expect(passwordQuery?.[1].where).toMatchObject({ archived: { ne: true } });
   });

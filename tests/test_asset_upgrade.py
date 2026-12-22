@@ -95,6 +95,7 @@ def test_upgrade_verifies_all_fields_and_preserves_references_and_sealed_values(
     result = asyncio.run(upgrade.docs_run_upgrade())
     assert result["state"] == "complete" and result["processed"] == result["total"] == 12
     asyncio.run(assets.require_ready())
+    assert install.rows[upgrade.COMPLETIONS_TABLE] == {upgrade.UPGRADE_ID: {"upgrade": upgrade.VERSION}}
     for table, data in original.items():
         assert install.rows[table] == data
     copied = install.rows["docs-assets"]
@@ -126,6 +127,7 @@ def test_progress_survives_refresh_duplicate_clicks_and_retry(install, monkeypat
         if install.batches == 1:
             status = await upgrade.docs_upgrade_status()
             assert status["state"] == "running" and status["processed"] == 2
+            assert not install.rows[upgrade.COMPLETIONS_TABLE]
             assert await upgrade.docs_run_upgrade() == status
             raise RuntimeError("simulated interruption")
         await original(table, docs)
@@ -242,9 +244,12 @@ def test_conflicting_legacy_type_is_not_silently_replaced(install, field):
 @pytest.mark.asyncio
 async def test_first_visit_by_reader_seeds_once_without_an_upgrade_or_edit_privileges(install, docs_roles):
     docs_roles.members["role-admin"].clear()
+    docs_roles.members["role-editor"].clear()
+    docs_roles.members["role-reader"].add("user-1")
     upgrade.context.organization.is_provider = False
     assert (await upgrade.docs_upgrade_status())["state"] == "complete"
     assert len(install.rows["docs-upgrades"]) == 1
+    assert install.rows[upgrade.COMPLETIONS_TABLE] == {upgrade.UPGRADE_ID: {"upgrade": upgrade.VERSION}}
     assert "builtin_kind" not in install.rows[upgrade.TYPES][assets.CONFIGURATION_TYPE_ID]
     layout = await navigation.docs_navigation()
     assert [s["name"] for s in layout["sections"]] == ["Core", "Custom Assets"]
@@ -253,6 +258,48 @@ async def test_first_visit_by_reader_seeds_once_without_an_upgrade_or_edit_privi
         await navigation.docs_save_navigation([], [])
     with pytest.raises(UserError):
         await upgrade.docs_run_upgrade()
+
+
+@pytest.mark.asyncio
+async def test_reader_backfills_only_verified_legacy_completion(install, docs_roles):
+    docs_roles.members["role-admin"].clear()
+    docs_roles.members["role-editor"].clear()
+    docs_roles.members["role-reader"].add("user-1")
+    upgrade.context.organization.is_provider = False
+    seed(install)
+    assert (await upgrade.docs_upgrade_status())["state"] == "required"
+    assert not install.rows[upgrade.COMPLETIONS_TABLE]
+    completed = {"upgrade": upgrade.VERSION, "state": "complete", "execution_id": "private", "total": 12}
+    install.rows[upgrade.UPGRADES_TABLE][upgrade.UPGRADE_ID] = completed.copy()
+
+    for _ in range(2):
+        status = await upgrade.docs_upgrade_status()
+        assert status == {"state": "complete", "can_run": False, "phase": "", "processed": 0, "total": 0}
+    assert install.rows[upgrade.COMPLETIONS_TABLE] == {upgrade.UPGRADE_ID: {"upgrade": upgrade.VERSION}}
+    assert install.rows[upgrade.UPGRADES_TABLE][upgrade.UPGRADE_ID] == completed
+
+
+@pytest.mark.asyncio
+async def test_marker_retry_does_not_repeat_verified_upgrade(install, monkeypatch):
+    seed(install)
+    insert = install.insert
+
+    async def fail_publication(table, data, id):
+        if table == upgrade.COMPLETIONS_TABLE:
+            raise OSError("marker write failed")
+        await insert(table, data, id)
+
+    monkeypatch.setattr(install, "insert", fail_publication)
+    with pytest.raises(OSError, match="marker write failed"):
+        await upgrade.docs_run_upgrade()
+    assert await assets.is_ready()
+    assert not install.rows[upgrade.COMPLETIONS_TABLE]
+    batches = install.batches
+
+    monkeypatch.setattr(install, "insert", insert)
+    assert (await upgrade.docs_upgrade_status())["state"] == "complete"
+    assert install.rows[upgrade.COMPLETIONS_TABLE] == {upgrade.UPGRADE_ID: {"upgrade": upgrade.VERSION}}
+    assert install.batches == batches
 
 
 @pytest.mark.asyncio

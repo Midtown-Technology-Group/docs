@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any
 
 from bifrost import UserError, context, tables, workflow
 
-from modules import assets, docs_access, revisions
+from modules import assets, docs_access, record_journal, revisions
 from functions import record_writes
 from modules.record_references import validate_document_references
 from modules.asset_traits import public_trait_keys
@@ -66,14 +67,15 @@ def _clean(kind: str, values: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _audit(org_id: str, event_type: str, record_id: str, kind: str, summary: str, metadata: dict[str, Any]) -> None:
+    actor, actor_name = docs_access.audit_actor(context)
     await tables.insert("docs-audit-events", {
         "organization_id": org_id,
         "event_type": event_type,
         "entity_type": kind,
         "entity_id": record_id,
         "summary": summary,
-        "actor": docs_access._identity()[0] or "workflow",
-        "actor_name": str(getattr(context, "name", None) or getattr(context, "email", None) or "") or None,
+        "actor": actor or "workflow",
+        "actor_name": actor_name,
         "occurred_at": revisions._now(),
         "metadata": metadata,
     })
@@ -100,6 +102,20 @@ async def docs_update_record(kind: str, record_id: str, values: dict[str, Any]) 
     await tables.update(table, row_id, changes, scope=org_id)
     await _audit(org_id, "record.updated", row_id, kind, f"Edited {data.get('name') or 'a record'}", {"fields": changed})
     return {"record_id": row_id, "changed": changed}
+
+
+@workflow(
+    name="docs_set_password_archived",
+    description="Archive or unarchive a password record.",
+    category="Bifrost Docs",
+)
+async def docs_set_password_archived(password_id: str, archived: bool) -> dict[str, Any]:
+    row_id, data, org_id = await _authorized_record("passwords", password_id, write=True)
+    if bool(data.get("archived")) != archived:
+        table, _ = revisions.tracked("passwords")
+        if await tables.update(table, row_id, {"archived": archived}, scope=org_id) is None:
+            raise UserError("Record not found")
+    return {"record_id": row_id, "archived": archived}
 
 
 @workflow(name="docs_list_revisions", description="Earlier revisions of a document or record, newest first, without secret values.", category="Bifrost Docs")
@@ -170,12 +186,18 @@ async def docs_restore_revision(revision_id: str) -> dict[str, Any]:
         folder = await tables.get("docs-document-folders", str(restored["folder_id"]))
         if folder is None or (not docs_access.is_unrestricted(_data(folder)) and not await docs_access.caller_is_docs_admin()):
             restored.pop("folder_id")  # the old folder is gone or now restricted; keep the current one
-    changed = revisions.changed_fields(kind, data, {**data, **restored})
-    if not changed:
-        return {"record_id": row_id, "changed": []}
-    table, _ = revisions.tracked(kind)
-    await revisions.record(kind, row_id, org_id, data, action="restore")
-    await tables.update(table, row_id, restored, scope=org_id)
+    lock = record_journal.exclusive(org_id, kind, row_id) if kind == "passwords" else nullcontext()
+    async with lock:
+        if kind == "passwords":
+            _, data, current_org = await _authorized_record(kind, row_id, write=True)
+            if current_org != org_id:
+                raise UserError("Revision not found")
+        changed = revisions.changed_fields(kind, data, {**data, **restored})
+        if not changed:
+            return {"record_id": row_id, "changed": []}
+        table, _ = revisions.tracked(kind)
+        await revisions.record(kind, row_id, org_id, data, action="restore")
+        await tables.update(table, row_id, restored, scope=org_id)
     if kind == "documents":
         from functions.indexing import sync_document_index
         try:

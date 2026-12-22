@@ -43,11 +43,10 @@ syncing until you cut over.
   workflows and agents can publish their own tiles; see [docs/DASH_TILES.md](docs/DASH_TILES.md).
 - **Search and agents.** Catalog search works across record types. The **Bifrost
   Documentation Agent** answers from an index of published, unrestricted documents only, and
-  writes drafts that an Editor publishes after confirming. Knowledge indexing also uses
-  the platform AI to describe screenshots in unrestricted documents, so menu paths,
-  labels and messages inside them are searchable; the
-  `Bifrost Docs: Describe pending screenshots` schedule drains that queue every 15
-  minutes (disable it to stop background descriptions). The provider-only **Bifrost Docs
+  writes drafts that an Editor publishes after confirming. The [file hold](docs/ITGLUE_FILE_HOLD.md)
+  keeps new index entries text-only and pauses screenshot descriptions. The scheduled
+  job preserves its queue. Previously indexed excerpts can still include descriptions
+  until those documents are reindexed. The provider-only **Bifrost Docs
   Staff Agent** finds, reviews, edits, renames and archives records across every
   organization in bulk (for example "standardize the names of our Microsoft 365 credentials"),
   showing planned changes before applying them. Its edits are revisioned like any other.
@@ -59,12 +58,13 @@ syncing until you cut over.
 - **Revision history.** Every edit to a document or record keeps the previous version. Anyone
   who can read the record can view its history, and Editors can restore a version. Password
   history never shows old values, but restoring brings an overwritten password back.
-- **Access control and audit.** One customer default (every record type, until you narrow it),
+- **Access control and audit.** One customer default (all record types except Passwords until an administrator changes it),
   per-organization overrides and per-user grants, modelled on IT Glue's asset-type permissions. Internal staff can be limited by record type
   and organization in Settings → Staff access; Administrators are never limited. Reveals, edits, exports and access changes go to the
   audit trail.
-- **IT Glue migration.** Resumable proof, bulk and delta runs from the IT Glue REST API,
-  including streamed attachments and images, encrypted password values, and OTP-seed import.
+- **IT Glue migration.** Resumable proof, bulk and delta runs use the IT Glue REST API.
+  The file hold prevents attachment and image downloads. Importing password records
+  requires a separate selection.
   An optional switch shows "Open in IT Glue" links until cutover.
 
 ## Linking records
@@ -102,10 +102,11 @@ Bifrost creates these roles if they are missing. Assign users after installation
 
 Customer users see the record types their organization gets (Settings → Customer access).
 Each organization follows the **customer default** unless an administrator customizes it, and
-individual people can be granted more. The default starts as every record type, including
-Passwords; narrow it before inviting customer users if that is too broad. "Reset all
+individual people can be granted more. The built-in default includes all record types except
+Passwords. Provider administrators can grant Passwords in Settings → Customer access. "Reset all
 organizations" puts every organization back on the default. New organizations pick up the
-default daily (`docs_seed_access_defaults`).
+default daily (`docs_seed_access_defaults`). See [Customer Passwords upgrade notes](docs/CUSTOMER_PASSWORDS_UPGRADE.md)
+for the access changes on upgrade and how to restore intended access.
 
 Enforcement happens in three places:
 
@@ -156,6 +157,11 @@ Refresh to reconnect to the running workflow. It verifies each copy, updates
 links, history and grants, and retains the private source tables for recovery.
 If verification fails, resolve the conflict and use **Retry upgrade**.
 Matching rows are reused. A conflicting row is never overwritten.
+
+On an installation that already completed the asset upgrade, the first Docs
+visit publishes the verified version for table access. API-only clients can
+call `docs_upgrade_status` once as a Docs user to do the same. No data is copied
+again.
 
 Configurations and other assets share `docs-assets`, with the type in
 `flexible_asset_type_id` and field values in `traits`. The seeded type ID is
