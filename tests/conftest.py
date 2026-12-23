@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import docs_access, file_hold
+from modules import docs_access, file_hold, source_orgs
 
 
 class FakeRoles:
@@ -173,3 +173,15 @@ def password_journal(monkeypatch):
     journal = Journal()
     monkeypatch.setattr(record_journal, "tables", journal)
     return journal
+
+
+@pytest.fixture(autouse=True)
+def no_source_merges(request, monkeypatch):
+    """No IT Glue organization is merged into another unless a test stores merge rows itself."""
+    if request.module.__name__.endswith("test_source_merges"):
+        return
+
+    async def none(tables):
+        return {}
+
+    monkeypatch.setattr(source_orgs, "load_merges", none)

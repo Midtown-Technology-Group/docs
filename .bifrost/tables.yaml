@@ -219,6 +219,36 @@ tables:
           - call: has_role
             args:
             - Bifrost Docs Administrator
+  fd3b7e01-86ab-4711-9792-3f78d658780d:
+    id: fd3b7e01-86ab-4711-9792-3f78d658780d
+    name: docs-source-merges
+    description: IT Glue organizations that import into another organization's Docs instead of their own.
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: source_organization_id
+        type: string
+      - name: source_organization_name
+        type: string
+      - name: merged_at
+        type: datetime
+    policies:
+    - name: docs_migration_admin
+      description: Only platform administrators or provider Docs administrators operate migrations.
+      actions:
+      - read
+      - create
+      - update
+      - delete
+      when:
+        or:
+        - user: is_platform_admin
+        - and:
+          - user: is_provider_org
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator
   7e183bfe-d982-45be-a555-c3eb4d9443c0:
     id: 7e183bfe-d982-45be-a555-c3eb4d9443c0
     name: docs-documents

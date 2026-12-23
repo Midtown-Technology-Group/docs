@@ -7,6 +7,7 @@ literal in this file looks like a real secret.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -51,6 +52,55 @@ def _spec(name: str):
 ])
 def test_credential_text_is_flagged(text, signal) -> None:
     assert signal in text_hold.scan_text(text)
+
+
+def _table(*rows: list[str]) -> str:
+    return "<table>" + "".join("<tr>" + "".join(f"<td><p>{cell}</p></td>" for cell in row) + "</tr>" for row in rows) + "</table>"
+
+
+@pytest.mark.parametrize("text", [
+    'the password is "password") and set the clock',
+    "The guest password is \u201cwinter\u201d for now",
+    'currently the temporary password "password"',
+    "Password is Welcome",
+    "The password is winter.",
+    "Password is winter\nUsername is front desk",
+    "Pass: Welcome",
+    f"changed the password to {WORD} today",
+    f"password is: {WORD}",
+    f"Password for the front desk: {WORD}",
+    f"What is the wifi password? {WORD}",
+    f"Username / Password\n\njsmith@example.test / {WORD}",
+    _table(["PC", "Password"], ["Front desk", "Welcome"], ["Back office", "Summer"]),
+    _table(["Site", "User", "Wi-Fi password"], ["Main", "guest", WORD]),
+    _table(["Username / Password", f"jsmith / {WORD}"]),
+    _table(["Password", "winter"]),
+    _table(["Layout"], [_table(["User", "Password"], ["admin", "winter"])]),
+])
+def test_a_plain_word_or_a_table_cell_can_be_the_password(text) -> None:
+    assert "password" in text_hold.scan_text(text)
+
+
+@pytest.mark.parametrize("text", [
+    "The password is required.", "Password is never shared with the vendor", "The password is stored in Keeper.",
+    "Change the password to something you will remember", "Their password was reset.", "The password is unique to each site",
+    "Click Forgot password? Then enter your email", "Password reset link: https://portal.example.test/reset",
+    "Password expiration policy", "Enter your password and click Next.",
+    _table(["User", "Password"], ["jsmith", "See Keeper"], ["admin", "N/A"], ["guest", ""]),
+    _table(["Password", "Contact"], ["https://vault.example.test", "317-555-0100"]),
+    _table(["Password Expiration", "Winter"], ["90 days", "Summer"]),
+    _table(["Setting", "Value"], ["Password", "Required"]),
+    _table(["User", "See Keeper"], ["Password", "See Keeper"], ["Notes", "Lobby"], ["Vendor", "Acme"]),
+])
+def test_prose_and_tables_about_passwords_are_not_flagged(text) -> None:
+    assert text_hold.scan_text(text) == set()
+
+
+def test_a_large_pasted_document_is_checked_quickly() -> None:
+    blob = "aB3+/xYz9" * 60_000
+    started = time.monotonic()
+    assert text_hold.scan_text(f"<table><tr><td>{blob}</td></tr></table><p>{'password ' * 5_000}</p>") == set()
+    assert time.monotonic() - started < 5
 
 
 @pytest.mark.parametrize("text", [

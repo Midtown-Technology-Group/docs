@@ -54,6 +54,28 @@ workflows:
     access_level: role_based
     role_names: ["Bifrost Docs Administrator"]
     timeout_seconds: 1800
+  1822b163-6bba-4eb8-b90a-55ce6dc29179:
+    id: 1822b163-6bba-4eb8-b90a-55ce6dc29179
+    name: docs_migration_merge_source
+    path: functions/source_merges.py
+    function_name: docs_migration_merge_source
+    type: workflow
+    description: "Import one IT Glue organization's records into another mapped Bifrost organization, alongside its own (operator only)."
+    category: Bifrost Docs Migration
+    access_level: role_based
+    role_names: ["Bifrost Docs Administrator"]
+    timeout_seconds: 300
+  52209846-43b2-4e8c-8e1f-fa404d58e1c9:
+    id: 52209846-43b2-4e8c-8e1f-fa404d58e1c9
+    name: docs_migration_unmerge_source
+    path: functions/source_merges.py
+    function_name: docs_migration_unmerge_source
+    type: workflow
+    description: "Stop importing a merged IT Glue organization; the organization's next import removes its records (operator only)."
+    category: Bifrost Docs Migration
+    access_level: role_based
+    role_names: ["Bifrost Docs Administrator"]
+    timeout_seconds: 300
   60d1494c-2ce6-4f67-9d04-3cf9f26aaa9e:
     id: 60d1494c-2ce6-4f67-9d04-3cf9f26aaa9e
     name: docs_migration_run

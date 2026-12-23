@@ -20,8 +20,27 @@ resume a run at any point without creating duplicates.
    default is `https://api.itglue.com`.
 2. Add a mapping for each organization to migrate. The mapping's scope is the Bifrost
    organization, and its external entity ID is the IT Glue organization ID. The importer uses
-   only these mappings. It does not create organizations or match them by name.
+   only these mappings, plus any merges (below). It does not create organizations or match
+   them by name.
 3. Make sure `docs_secrets_initialize` has run (see the README).
+
+### When one customer has absorbed another
+
+A mapping pairs one Bifrost organization with one IT Glue organization. To import a second
+IT Glue organization into the same place, run `docs_migration_merge_source` as a provider
+Docs Administrator with the second organization's IT Glue ID and the Bifrost organization ID.
+
+- The Bifrost organization keeps its own mapping, and each run for it imports both sources.
+- The second organization stops importing through its own mapping. The mapping itself is not
+  changed, so other tools that use it are unaffected.
+- The merge is refused if the second organization was already imported somewhere else.
+- `docs_migration_unmerge_source` ends a merge. The next run for the Bifrost organization
+  **deletes** the merged records from Docs.
+- Bifrost Vault's crosswalk covers only the organization's own mapped source. Merged records
+  are held there as a mapping mismatch, so no credential can be bound to them yet.
+
+Rolling back to 0.4.9+mtg.1 or earlier: those versions do not know about merges, and an
+import there deletes the merged records. A later import on this version restores them.
 
 ## 2. Proof run
 

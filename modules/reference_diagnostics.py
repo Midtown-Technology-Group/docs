@@ -14,6 +14,7 @@ from uuid import UUID
 
 from bifrost import UserError
 
+from modules import source_orgs
 from modules.itglue_api import ITGlueError, attributes
 from modules.migration_core import (
     RESOURCE_SPECS,
@@ -215,28 +216,15 @@ async def _foreign_target_state(
     mappings = await integrations.list_mappings("IT Glue", scope="global")
     if mappings is None:
         return "unverified"
-    matches = [
-        mapping
-        for mapping in mappings
-        if str(getattr(mapping, "entity_id", "")) == source_org
-    ]
-    if not matches:
-        return "unmapped"
-    if len(matches) != 1:
-        return "ambiguous"
-    org = str(getattr(matches[0], "organization_id", "") or "")
-    if (
-        not org
-        or len(
-            [
-                mapping
-                for mapping in mappings
-                if str(getattr(mapping, "organization_id", "")) == org
-            ]
-        )
-        != 1
+    merges = await source_orgs.load_merges(tables)
+    if source_org not in merges and not any(
+        str(getattr(mapping, "entity_id", "")) == source_org for mapping in mappings
     ):
+        return "unmapped"
+    owners = [org for org, sources in source_orgs.current_sources(mappings, merges).items() if source_org in sources]
+    if len(owners) != 1:
         return "ambiguous"
+    org = owners[0]
     target_id = stable_id(org, plan.target_spec.name, plan.target_source_id)
     target = await tables.get(plan.target_spec.table, target_id)
     if target is None:
@@ -279,9 +267,8 @@ async def _inspect(
     except UserError:
         return {"status": "mapping_changed"}
     connection = await integrations.get("IT Glue", scope=plan.organization_id)
-    if (
-        connection is None
-        or str(getattr(connection, "entity_id", "")) != plan.source_organization_id
+    if connection is None or not await source_orgs.is_current_source(
+        tables, getattr(connection, "entity_id", ""), plan.organization_id, plan.source_organization_id
     ):
         return {"status": "mapping_changed"}
     config = getattr(connection, "config", {})
