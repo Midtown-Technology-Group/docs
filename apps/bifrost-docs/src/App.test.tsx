@@ -149,6 +149,20 @@ describe("Bifrost Docs write access and confirmations", () => {
     expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
   });
 
+  it("names every IT Glue organization that imports into a choice", async () => {
+    mocks.viewer = { is_superuser: true, roles: [] };
+    mocks.workflowQuery.mockImplementation((reference: string) => ({
+      loading: false, error: null, refresh: vi.fn(),
+      data: reference.endsWith("::docs_migration_preflight") ? {
+        organizations: [{ bifrost_organization_id: "org-1", bifrost_organization_name: "Contoso", itglue_organization_name: "Contoso Ltd", merged_itglue_organizations: [{ id: "2", name: "Fabrikam" }] }],
+        resource_types: ["documents"],
+      } : undefined,
+    }));
+    renderApp("/migration");
+    fireEvent.click(await screen.findByRole("combobox", { name: "Mapped Bifrost organizations" }));
+    expect(await screen.findByText("Contoso Ltd + Fabrikam")).toBeVisible();
+  });
+
   it("guides initial migration selection without reporting a validation error", async () => {
     mocks.viewer = { is_superuser: true, roles: [] };
     mocks.workflowQuery.mockImplementation((reference: string) => ({

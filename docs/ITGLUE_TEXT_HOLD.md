@@ -22,6 +22,11 @@ interfaces and the raw source attributes. The signals are:
 | `url_credential` | A user and password, or a secret parameter, in a link |
 | `title` | A document whose title suggests credentials, such as "BitLocker keys" |
 
+For `password`, a plain word counts as a value when the text states it as one:
+"password is Welcome", "Pass: Welcome", a quoted value, or a cell under or
+beside a "Password" or "Username / Password" table heading. Ordinary phrases
+such as "password is required" or "see Keeper" do not count.
+
 `title` applies to documents only: their credential may be in an image, which
 the [file hold](ITGLUE_FILE_HOLD.md) already keeps out. Configuration types,
 configuration statuses and flexible asset types are not checked. They define
@@ -48,7 +53,8 @@ was widely readable. The next import picks the record up.
 ## Limitations
 
 - This is a pattern check. It can hold a harmless record, and it can miss a
-  secret that has no label. It does not replace review.
+  secret that has no label, or a plain word in an unusual sentence. It does
+  not replace review.
 - Records saved before this hold existed are not checked again until their
   source changes. Even then, the saved copy stays as it was.
 - Search separately refuses a full recovery key, whatever the document's

@@ -24,7 +24,7 @@ from functions.migration import (
     _get_run, _hydrate_resource, _included_of_type, _is_source_owned_destination, _now, _require_migration_operator,
     _update_run,
 )
-from modules import assets, docs_access, file_hold
+from modules import assets, docs_access, file_hold, source_orgs
 from modules.itglue_api import ITGlueClient, ITGlueError, _reject_unexpected_html, attributes, scrub_secrets
 from modules.managed_files import complete_signed_upload, signed_upload_headers
 from modules.migration_core import RESOURCE_SPECS, attr, safe_file_name, stable_id
@@ -256,7 +256,9 @@ async def docs_export_recovery_discard(run_id: str) -> dict[str, Any]:
 
 async def _connection(group: dict[str, Any]) -> Any:
     connection = await integrations.get("IT Glue", scope=group["target_org"])
-    if connection is None or str(connection.entity_id) != group["source_org"]:
+    if connection is None or not await source_orgs.is_current_source(
+        tables, connection.entity_id, group["target_org"], group["source_org"]
+    ):
         raise UserError("The IT Glue organization mapping changed; recovery was stopped")
     if not connection.config.get("api_key"):
         raise UserError("The IT Glue integration has no API key")

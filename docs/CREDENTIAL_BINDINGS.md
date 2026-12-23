@@ -27,7 +27,9 @@ response also carries the current IT Glue mapping's `mapping_id` and
 - The organization must be active and have an IT Glue mapping read through
   `integrations.get_mapping("IT Glue", scope=organization_id)`.
 - A row is held, not projected, when:
-  - the map's source organization differs from the mapping's;
+  - the map's source organization differs from the mapping's. This includes
+    records of an IT Glue organization merged into this one
+    (MIGRATING_FROM_ITGLUE.md);
   - the ID is inconsistent;
   - the record is not live.
 

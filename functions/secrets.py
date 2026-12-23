@@ -17,7 +17,7 @@ from typing import Any
 from bifrost import UserError, context, integrations, tables, workflow
 
 from functions.export_recovery import _open_archive, _source_api
-from modules import assets, docs_access, record_journal, revisions
+from modules import assets, docs_access, record_journal, revisions, source_orgs
 from modules.docs_access import caller_is_provider, require_docs_admin, require_editor, require_type, require_unrestricted_or_admin
 from modules.docs_secrets import (
     decrypt_with, encrypt_with, initialize_keyring, load_keyring, source_password_columns, totp_code,
@@ -287,6 +287,41 @@ def read_export_otp_seeds(archive: zipfile.ZipFile, password: bytes, wanted: set
         return seeds
 
 
+async def _export_otp_seeds(connection: Any, source_org: str, wanted: set[str], stats: dict[str, Any]) -> dict[str, str]:
+    """Seeds by IT Glue password ID, from one organization's export, which is always deleted afterwards."""
+    zip_password = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+    created = await _source_api(connection, "POST", "/exports", {"data": {"type": "exports", "attributes": {
+        "organization-id": int(source_org), "zip-password": zip_password, "include-logs": False,
+        "include-passwords": True, "core-assets-types": ["passwords"], "all-flexible-assets": False, "flexible-assets-types": [],
+    }}})
+    export_id = str((created.get("data") or {}).get("id") or "")
+    if not export_id:
+        raise UserError("IT Glue did not return an export ID")
+    started = time.monotonic()
+    try:
+        url = ""
+        while time.monotonic() - started < EXPORT_WAIT_SECONDS:
+            attrs = attributes((await _source_api(connection, "GET", f"/exports/{export_id}")).get("data") or {})
+            url = str(attrs.get("download_url") or "")
+            if url:
+                break
+            await asyncio.sleep(EXPORT_POLL_SECONDS)
+        if not url:
+            raise UserError("The IT Glue export did not finish in time; run the import again")
+        stats["export_seconds"] += int(time.monotonic() - started)
+
+        def read() -> dict[str, str]:
+            reader, archive = _open_archive(url, connection)
+            try:
+                return read_export_otp_seeds(archive, zip_password.encode(), wanted)
+            finally:
+                archive.close()
+                reader.close()
+        return await asyncio.to_thread(read)
+    finally:
+        await _source_api(connection, "DELETE", f"/exports/{export_id}")
+
+
 @workflow(name="docs_import_otp_seeds", description="Import one-time password seeds for one organization from an encrypted IT Glue export.", category="Bifrost Docs Migration")
 async def docs_import_otp_seeds(organization_id: str, force: bool = False) -> dict[str, Any]:
     """Create a scoped, password-protected IT Glue export, read only passwords.csv
@@ -315,37 +350,13 @@ async def docs_import_otp_seeds(organization_id: str, force: bool = False) -> di
     connection = await integrations.get("IT Glue", scope=org)
     if connection is None or not connection.config.get("api_key") or not getattr(connection, "entity_id", None):
         raise UserError("This organization has no IT Glue mapping")
-    zip_password = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
-    created = await _source_api(connection, "POST", "/exports", {"data": {"type": "exports", "attributes": {
-        "organization-id": int(connection.entity_id), "zip-password": zip_password, "include-logs": False,
-        "include-passwords": True, "core-assets-types": ["passwords"], "all-flexible-assets": False, "flexible-assets-types": [],
-    }}})
-    export_id = str((created.get("data") or {}).get("id") or "")
-    if not export_id:
-        raise UserError("IT Glue did not return an export ID")
-    started = time.monotonic()
-    try:
-        url = ""
-        while time.monotonic() - started < EXPORT_WAIT_SECONDS:
-            attrs = attributes((await _source_api(connection, "GET", f"/exports/{export_id}")).get("data") or {})
-            url = str(attrs.get("download_url") or "")
-            if url:
-                break
-            await asyncio.sleep(EXPORT_POLL_SECONDS)
-        if not url:
-            raise UserError("The IT Glue export did not finish in time; run the import again")
-        stats["export_seconds"] = int(time.monotonic() - started)
-
-        def read() -> dict[str, str]:
-            reader, archive = _open_archive(url, connection)
-            try:
-                return read_export_otp_seeds(archive, zip_password.encode(), set(targets))
-            finally:
-                archive.close()
-                reader.close()
-        seeds = await asyncio.to_thread(read)
-    finally:
-        await _source_api(connection, "DELETE", f"/exports/{export_id}")
+    merges = await source_orgs.load_merges(tables)
+    if str(connection.entity_id) in merges:
+        raise UserError("This organization's IT Glue records import into another organization. Select that organization instead")
+    seeds: dict[str, str] = {}
+    merged = sorted(source_id for source_id, merge in merges.items() if str(merge["organization_id"]) == org)
+    for source_org in [str(connection.entity_id), *merged]:
+        seeds.update(await _export_otp_seeds(connection, source_org, set(targets), stats))
     keyring = await load_keyring()
     for source_id, row in targets.items():
         seed = seeds.get(source_id)

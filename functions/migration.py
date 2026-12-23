@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlparse
 
 from bifrost import UserError, context, files, integrations, organizations, tables, tool, workflow, workflows
 
-from modules import assets, credential_bindings, docs_access, file_hold, record_journal, text_hold
+from modules import assets, credential_bindings, docs_access, file_hold, record_journal, source_orgs, text_hold
 from modules.document_metadata import METADATA_FIELDS
 from modules.docs_secrets import initialize_keyring, load_keyring, source_password_columns
 from modules.itglue_api import ITGlueClient, ITGlueError, attributes, resource_id, scrub_secrets
@@ -394,7 +394,9 @@ async def _current_itglue_mapping(target_org_id: str, source_org_id: str) -> Any
         for mapping in mappings
         if str(getattr(mapping, "organization_id", "") or "") == target_org_id
     ]
-    if len(matches) != 1 or str(getattr(matches[0], "entity_id", "") or "") != source_org_id:
+    if len(matches) != 1 or not await source_orgs.is_current_source(
+        tables, getattr(matches[0], "entity_id", ""), target_org_id, source_org_id
+    ):
         raise UserError("IT Glue organization mapping changed since the proof run")
     return matches[0]
 
@@ -519,7 +521,9 @@ async def _resolve_one_restriction_finding(finding_id: str) -> dict[str, str]:
         raise UserError("Restriction finding destination state is not a supported restricted value")
     mapping = await _current_itglue_mapping(target_org_id, source_org_id)
     connection = await integrations.get("IT Glue", scope=target_org_id)
-    if connection is None or str(getattr(connection, "entity_id", "") or "") != source_org_id:
+    if connection is None or not await source_orgs.is_current_source(
+        tables, getattr(connection, "entity_id", ""), target_org_id, source_org_id
+    ):
         raise UserError("IT Glue Integration mapping changed since the proof run")
     api_key = getattr(connection, "config", {}).get("api_key")
     if not api_key:
@@ -527,7 +531,7 @@ async def _resolve_one_restriction_finding(finding_id: str) -> dict[str, str]:
     base_url = getattr(connection, "config", {}).get("base_url") or "https://api.itglue.com"
     # Keep a reference to the mapping so all proof inputs are evaluated before
     # modifying the destination.  It also makes a missing mapping non-bypassable.
-    if str(getattr(mapping, "entity_id", "") or "") != source_org_id:
+    if str(getattr(mapping, "entity_id", "") or "") != str(getattr(connection, "entity_id", "") or ""):
         raise UserError("IT Glue organization mapping changed since the proof run")
     async with ITGlueClient(str(api_key), base_url=str(base_url)) as client:
         chain, expected_document_folder = await _fresh_unrestricted_folder_chain(
@@ -688,15 +692,22 @@ async def docs_migration_preflight() -> dict[str, Any]:
         str(_value(row, "id")): str(_value(row, "name", default=""))
         for row in org_rows or []
     }
+    merges = await source_orgs.load_merges(tables)
     choices = [
         {
             "bifrost_organization_id": str(mapping.organization_id),
             "bifrost_organization_name": names.get(str(mapping.organization_id), ""),
             "itglue_organization_id": str(mapping.entity_id),
             "itglue_organization_name": mapping.entity_name or "",
+            "merged_itglue_organizations": [
+                {"id": source_id, "name": str(merge.get("source_organization_name") or "")}
+                for source_id, merge in sorted(merges.items())
+                if str(merge["organization_id"]) == str(mapping.organization_id)
+            ],
         }
         for mapping in mappings
-        if mapping.organization_id and mapping.entity_id
+        # A merged source is imported with the organization it was merged into.
+        if mapping.organization_id and mapping.entity_id and str(mapping.entity_id) not in merges
     ]
     choices.sort(key=lambda item: (item["bifrost_organization_name"].casefold(), item["bifrost_organization_id"]))
     return {"organizations": choices, "count": len(choices), "resource_types": list(DEFAULT_RESOURCE_TYPES)}
@@ -999,8 +1010,9 @@ async def _resolve_organization_mappings(
     mappings = await integrations.list_mappings("IT Glue", scope="global")
     if mappings is None:
         raise UserError("The IT Glue Integration is not available")
+    merges = await source_orgs.load_merges(tables)
     target_filter = set(run.get("bifrost_organization_ids") or [])
-    resolved: list[tuple[str, str]] = []
+    names: dict[str, Any] = {}
     seen_targets: set[str] = set()
     for mapping in mappings:
         target_id = str(mapping.organization_id or "")
@@ -1011,39 +1023,52 @@ async def _resolve_organization_mappings(
             raise UserError("An IT Glue Integration mapping has no source organization ID")
         if target_id in seen_targets:
             raise UserError("The IT Glue Integration has duplicate mappings for one Bifrost organization")
+        if source_id in merges and target_filter:
+            raise UserError(
+                "A selected organization's IT Glue records import into another organization. Select that organization instead"
+            )
         seen_targets.add(target_id)
-        await _cleanup_repointed_organization_mapping(target_id, source_id)
-        await tables.upsert(
-            MAP_TABLE,
-            stable_id(target_id, "organization-map", source_id),
-            {
-                "organization_id": target_id,
-                "source_organization_id": source_id,
-                "source_organization_name": mapping.entity_name,
-                "resource_type": "organization",
-                "source_id": source_id,
-                "destination_id": target_id,
-                "source_updated_at": None,
-                "migrated_at": _now(),
-            },
-        )
+        names[source_id] = mapping.entity_name
+    if target_filter - seen_targets:
+        raise UserError("One or more selected Bifrost organizations have no IT Glue Integration mapping")
+    resolved: list[tuple[str, str]] = []
+    for target_id, source_ids in source_orgs.current_sources(mappings, merges).items():
+        if target_id not in seen_targets:
+            continue
+        await _cleanup_repointed_organization_mapping(target_id, source_ids)
+        for source_id in source_ids:
+            merge = merges.get(source_id)
+            await tables.upsert(
+                MAP_TABLE,
+                stable_id(target_id, "organization-map", source_id),
+                {
+                    "organization_id": target_id,
+                    "source_organization_id": source_id,
+                    "source_organization_name": merge.get("source_organization_name") if merge else names.get(source_id),
+                    "resource_type": "organization",
+                    "source_id": source_id,
+                    "destination_id": target_id,
+                    "source_updated_at": None,
+                    "migrated_at": _now(),
+                },
+            )
+            resolved.append((source_id, target_id))
         await tables.upsert(
             FILE_ORG_GRANTS_TABLE,
             stable_id(target_id, "file-org-grant", target_id),
             {"organization_id": target_id, "path_prefix": target_id, "write_prefix": f"{target_id}/bifrost"},
         )
-        resolved.append((source_id, target_id))
-    if target_filter - seen_targets:
-        raise UserError("One or more selected Bifrost organizations have no IT Glue Integration mapping")
     if not resolved:
         raise UserError("The IT Glue Integration has no mapped Bifrost organizations")
     return resolved
 
 
 async def _cleanup_repointed_organization_mapping(
-    target_org_id: str, current_source_org_id: str
+    target_org_id: str, current_source_org_ids: list[str]
 ) -> None:
     """Retire a former IT Glue organization mapping before accepting its replacement.
+
+    Every current source is kept: the organization's own and any merged into it.
 
     A target organization has deterministic destination IDs that do not include
     the IT Glue organization ID.  Repointing its Integration mapping therefore
@@ -1061,7 +1086,7 @@ async def _cleanup_repointed_organization_mapping(
         organization_map = next(
             (
                 row for row in organization_maps.documents
-                if str(_data(row).get("source_organization_id") or "") != current_source_org_id
+                if str(_data(row).get("source_organization_id") or "") not in current_source_org_ids
             ),
             None,
         )
@@ -2165,20 +2190,12 @@ async def _current_related_target_mappings() -> dict[str, list[str]]:
     mappings = await integrations.list_mappings("IT Glue", scope="global")
     if mappings is None:
         return {}
-    current: dict[str, list[str]] = {}
-    for mapping in mappings:
-        target_org_id = str(_value(mapping, "organization_id", default="") or "")
-        source_org_id = str(_value(mapping, "entity_id", default="") or "")
-        if target_org_id and source_org_id:
-            current.setdefault(target_org_id, []).append(source_org_id)
-    return current
+    return source_orgs.current_sources(mappings, await source_orgs.load_merges(tables))
 
 
 async def _verified_related_target_destination(
     map_row: Any,
     *,
-    parent_target_org_id: str,
-    parent_source_org_id: str,
     target_type: str,
     target_source_id: str,
     current_mappings: dict[str, list[str]],
@@ -2199,11 +2216,9 @@ async def _verified_related_target_destination(
         or str(map_data.get("resource_type") or "") != target_type
         or str(map_data.get("source_id") or "") != target_source_id
         or destination_id != stable_id(target_org_id, target_type, target_source_id)
-        or (target_org_id == parent_target_org_id and source_org_id != parent_source_org_id)
     ):
         return None
-    mapped_source_org_ids = current_mappings.get(target_org_id, [])
-    if len(mapped_source_org_ids) != 1 or mapped_source_org_ids[0] != source_org_id:
+    if source_org_id not in current_mappings.get(target_org_id, []):
         return None
     destination = await tables.get(target_spec.table, destination_id)
     if not _is_source_owned_destination(
@@ -2249,8 +2264,6 @@ async def _resolve_related_target_destination(
         integration_mapping_cache["current"] = await _current_related_target_mappings()
     return await _verified_related_target_destination(
         candidate,
-        parent_target_org_id=target_org_id,
-        parent_source_org_id=source_org_id,
         target_type=target_type,
         target_source_id=target_source_id,
         current_mappings=integration_mapping_cache["current"],
@@ -2988,9 +3001,12 @@ async def _reconcile_resource(
     while True:
         pending = await tables.query(
             ITEMS_TABLE,
+            # Only this source's own records: a folder's 404 under another IT Glue
+            # organization's path does not prove that it was deleted.
             where={
                 "run_id": run_id,
                 "organization_id": target_org_id,
+                "source_organization_id": source_org_id,
                 "resource_type": spec.name,
                 "status": "delete_pending",
             },
@@ -3278,7 +3294,9 @@ async def docs_migration_run(run_id: str) -> dict[str, Any]:
         passwords_selected = "passwords" in selected
         for source_org_id, target_org_id in org_mappings:
             connection = await integrations.get("IT Glue", scope=target_org_id)
-            if connection is None or str(connection.entity_id or "") != source_org_id:
+            if connection is None or not await source_orgs.is_current_source(
+                tables, connection.entity_id, target_org_id, source_org_id
+            ):
                 raise UserError("IT Glue Integration mapping changed during the migration")
             api_key = connection.config.get("api_key")
             if not api_key:

@@ -589,7 +589,7 @@ async def test_a_remap_cannot_retire_a_prior_record_with_stored_files_while_held
     monkeypatch.setattr(migration.credential_bindings, "withdraw_asset_bindings", withdraw)
     before = json.dumps(held.tables.rows, sort_keys=True)
     with pytest.raises(migration.DeletionHeldForFileReview):
-        await migration._cleanup_repointed_organization_mapping(ORG, "2")
+        await migration._cleanup_repointed_organization_mapping(ORG, ["2"])
     assert json.dumps(held.tables.rows, sort_keys=True) == before
     assert held.calls == []
 
