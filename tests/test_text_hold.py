@@ -125,7 +125,21 @@ def test_a_value_in_a_field_named_for_a_password_is_flagged_without_a_label_in_t
     assert text_hold.scan_row("flexible_assets", {"secret_fields": ["admin-password"], "traits": {}}) == []
 
 
-def test_a_credential_title_holds_documents_only_and_taxonomy_is_never_held() -> None:
+def test_a_title_alone_does_not_hold_a_document_while_its_files_are_kept_out() -> None:
+    assert text_hold.scan_row("documents", {"name": "Bitlocker Keys", "content": "<p>See image</p>"}) == []
+    assert text_hold.scan_row("documents", {"name": f"Wifi password: {WORD}", "content": ""}) == ["password"]
+    assert text_hold.scan_row("documents", {"name": "Bitlocker Keys", "content": f"<p>{KEY}</p>"}) == ["bitlocker_key"]
+
+
+def test_a_software_license_key_is_not_held_but_other_long_keys_are() -> None:
+    value = "ABCDE-12345-" + "FGHIJ-67890"
+    assert text_hold.scan_text(f"License key: {value}") == set()
+    for label in ("API key", "Secret key", "Client secret", "Access token"):
+        assert "api_key" in text_hold.scan_text(f"{label}: {value}"), label
+
+
+def test_a_credential_title_holds_documents_only_and_taxonomy_is_never_held(monkeypatch) -> None:
+    monkeypatch.setattr(text_hold.file_hold, "itglue_files_held", lambda: False)
     assert text_hold.scan_row("documents", {"name": "Bitlocker Keys", "content": "<p>See image</p>"}) == ["title"]
     assert text_hold.scan_row("configurations", {"name": "Login server"}) == []
     assert text_hold.scan_row("flexible_asset_types", {"fields": [{"name": "Password", "hint": f"password: {WORD}"}]}) == []

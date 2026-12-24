@@ -20,15 +20,21 @@ interfaces and the raw source attributes. The signals are:
 | `api_key` | A long value after an API key, client secret or token label |
 | `pin` | Four to eight digits after a PIN, alarm, door or gate code label |
 | `url_credential` | A user and password, or a secret parameter, in a link |
-| `title` | A document whose title suggests credentials, such as "BitLocker keys" |
+| `title` | A document whose title suggests credentials, such as "BitLocker keys". Only checked once IT Glue files are released |
 
 For `password`, a plain word counts as a value when the text states it as one:
 "password is Welcome", "Pass: Welcome", a quoted value, or a cell under or
 beside a "Password" or "Username / Password" table heading. Ordinary phrases
 such as "password is required" or "see Keeper" do not count.
 
-`title` applies to documents only: their credential may be in an image, which
-the [file hold](ITGLUE_FILE_HOLD.md) already keeps out. Configuration types,
+`title` applies to documents only, because their credential may be in an image
+or attachment. While the [file hold](ITGLUE_FILE_HOLD.md) keeps those out, a
+title alone does not hold a document: its title and text are still checked for
+the other signals. Releasing the file hold turns the title check back on, so
+such documents are held again until someone reviews their files.
+
+Software license keys are not held. They are ordinary inventory data, and
+anyone who can read the record can read them. Configuration types,
 configuration statuses and flexible asset types are not checked. They define
 fields and hold no customer text.
 

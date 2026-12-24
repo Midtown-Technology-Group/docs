@@ -21,6 +21,8 @@ from html import unescape
 from html.parser import HTMLParser
 from typing import Any
 
+from modules import file_hold
+
 HELD_DISPOSITION = "held_for_credential_review"
 
 _LABEL = r"(?:passwords?|passwd|passphrase|passcode|pwd|pw|psk|pre-?shared[ _-]?key|wi-?fi[ _-]?key|wpa[23]?[ _-]?key|network[ _-]?key|recovery[ _-]?key)"
@@ -71,7 +73,7 @@ _SIGNALS: dict[str, re.Pattern[str]] = {
         rf"(?i)(?<![a-z0-9])(?:{_LABEL}|credentials?|pass)(?![a-z0-9])[\s:=\-\u2013|,()]{{1,20}}(?=\S{{0,40}}\d)(?=\S{{0,40}}[A-Za-z!@#$%^&*])[^\s<>]{{6,}}"
         rf"|(?<![a-z0-9])(?:{_LABEL}|pass)(?![a-z0-9]){_SEPARATOR}(?=\S{{0,60}}[\d!@#$%^&*])[^\s<>]{{5,}}"
     ),
-    "api_key": re.compile(r"(?i)\b(?:api key|secret key|client secret|access token|license key)\b" + _SEPARATOR + r"[A-Za-z0-9_\-+/=]{12,}"),
+    "api_key": re.compile(r"(?i)\b(?:api key|secret key|client secret|access token)\b" + _SEPARATOR + r"[A-Za-z0-9_\-+/=]{12,}"),
     "pin": re.compile(r"(?i)\b(?:pin|alarm code|door code|gate code)\b" + _SEPARATOR + r"\d{4,8}\b"),
     "url_credential": re.compile(r"(?i)://[^/\s:@\"'<>]+:[^/\s@\"'<>]+@|[?&](?:password|passwd|pwd|api_?key|access_token|client_secret)=[^&\s\"'<>]{4,}"),
 }
@@ -205,7 +207,9 @@ def scan_row(resource_type: str, row: Mapping[str, Any]) -> list[str]:
             label = re.sub(r"[^a-z0-9]+", "_", key.casefold()).strip("_")
             if _LABEL_KEY.search(label) and len(value.strip()) >= 4 and value.split()[0].strip(".,;()").casefold() not in _PLACEHOLDERS:
                 found.add("password")
-    if resource_type == "documents" and _TITLE.search(str(row.get("name") or "")):
+    # A title points at a credential that may be in an image or attachment. While
+    # those are never imported, the title and text checks above are enough.
+    if resource_type == "documents" and not file_hold.itglue_files_held() and _TITLE.search(str(row.get("name") or "")):
         found.add("title")
     return sorted(found)
 
