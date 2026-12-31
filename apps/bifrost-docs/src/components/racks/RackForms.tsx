@@ -22,11 +22,18 @@ const number = (value: string) => value.trim() ? Number(value) : null;
 const show = (value: string | number | null | undefined) => value === null || value === undefined ? "" : String(value);
 export const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+/** Fields that mean nothing apart: a unit belongs to its rack, a port to its device. */
+const TOGETHER = [["rack_id", "position_u", "face"], ["a_device_id", "a_port"], ["b_device_id", "b_port"]];
+/** Stored JSON comes back with its keys in another order. */
+const canonical = (value: unknown) => JSON.stringify(value ?? null, (_, item) => item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item);
+
 /** Only what this edit changed, so a save never undoes someone else's change to another field. */
 function changes(original: object | undefined, values: Record<string, unknown>) {
   if (!original) return values;
   const before = original as Record<string, unknown>;
-  return Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key] ?? null)));
+  const changed = new Set(Object.keys(values).filter(key => canonical(values[key]) !== canonical(before[key])));
+  for (const group of TOGETHER) if (group.some(key => changed.has(key))) group.forEach(key => changed.add(key));
+  return Object.fromEntries(Object.entries(values).filter(([key]) => changed.has(key)));
 }
 
 /** One save at a time; a failure stays in the dialog with everything the user typed. */

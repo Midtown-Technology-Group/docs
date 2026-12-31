@@ -23,7 +23,8 @@ import { RackDeviceRedirect, RackPage, RacksPage } from "./RacksPage";
 
 const rack = (id: string, patch: Record<string, unknown> = {}) => ({ id, data: { organization_id: "org-a", name: `Rack ${id}`, status: "active", height_u: 10, top_down: false, location_id: null, room: null, serial_number: null, asset_tag: null, power_capacity_w: 1000, notes: null, ...patch } });
 const device = (id: string, patch: Record<string, unknown> = {}) => ({ id, data: { organization_id: "org-a", name: id, role: "server", status: "active", rack_id: "r1", position_u: 1, u_height: 1, face: "front", full_depth: true, manufacturer: null, model: null, serial_number: null, asset_tag: null, asset_id: null, power_draw_w: 200, ports: [], notes: null, ...patch } });
-const network = (name: string) => ({ name, kind: "network" });
+// Keys in the order the platform returns stored JSON.
+const network = (name: string) => ({ kind: "network", name });
 
 function Where() { const { pathname, search } = useLocation(); return <output data-testid="where">{pathname + search}</output>; }
 function open(path: string, canWrite = true) {
@@ -154,6 +155,22 @@ describe("editing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save equipment" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit equipment" })).toBeNull());
     expect(mocks.run).not.toHaveBeenCalled();
+  });
+
+  it("sends a position with its rack, and a port with its device", async () => {
+    open("/org/org-a/racks/r1?device=server");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit or move" }));
+    fireEvent.click(screen.getByRole("combobox", { name: /Position/ }));
+    fireEvent.click(await screen.findByRole("option", { name: "U5–6" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save equipment" }));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledWith("docs_save_rack_device", { organization_id: "org-a", device_id: "server", values: { rack_id: "r1", position_u: 5, face: "front" } }));
+    mocks.run.mockClear();
+    fireEvent.click(await screen.findByRole("button", { name: "Cable on eth0" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit cable" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Edit cable" })).getByRole("combobox", { name: /^Port/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /^2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save cable" }));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledWith("docs_save_rack_cable", { organization_id: "org-a", cable_id: "c1", values: { a_device_id: "switch", a_port: "2" } }));
   });
 
   it("keeps a cable's direction when it is edited from the other end", async () => {
