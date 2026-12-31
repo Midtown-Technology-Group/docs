@@ -13,8 +13,9 @@ import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
-from bifrost import UserError, context, tables, workflow
+from bifrost import UserError, context, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access, racks, record_journal, revisions
 
 RACKS_TABLE = "docs-racks"

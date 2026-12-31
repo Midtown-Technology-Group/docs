@@ -13,8 +13,9 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from bifrost import UserError, tables
+from bifrost import UserError
 
+from modules.record_tables import tables
 from modules import docs_access
 from modules.record_references import references, validate_document_references, validate_reference
 

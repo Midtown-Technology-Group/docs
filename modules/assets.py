@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from bifrost import UserError, tables
+from bifrost import UserError
+
+from modules.record_tables import tables
 
 ASSETS_TABLE = "docs-assets"
 CONFIGURATION_TYPE_ID = "07c81ea7-d387-5ea2-a7e8-11e74fe59ad9"

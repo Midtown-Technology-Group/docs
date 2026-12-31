@@ -32,10 +32,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from bifrost import ai, files, tables
+from bifrost import ai, files
 from bifrost.models import AIInputFile
 from pydantic import BaseModel, Field
 
+from modules.record_tables import tables
 from modules import file_hold
 from modules.html_text import attachment_image_refs, safe_inline_text
 from modules.indexing_core import contains_secret_like_text, document_source_html

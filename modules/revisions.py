@@ -14,8 +14,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from bifrost import context, tables
+from bifrost import context
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 
 REVISIONS_TABLE = "docs-revisions"

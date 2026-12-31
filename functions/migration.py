@@ -12,8 +12,9 @@ from html import unescape as html_unescape
 from typing import Any, Mapping
 from urllib.parse import urljoin, urlparse
 
-from bifrost import UserError, context, files, integrations, organizations, tables, tool, workflow, workflows
+from bifrost import UserError, context, files, integrations, organizations, tool, workflow, workflows
 
+from modules.record_tables import tables
 from modules import assets, credential_bindings, docs_access, file_hold, record_journal, source_orgs, text_hold
 from modules.document_metadata import METADATA_FIELDS
 from modules.docs_secrets import initialize_keyring, load_keyring, source_password_columns

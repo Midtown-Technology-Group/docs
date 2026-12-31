@@ -6,8 +6,9 @@ import json
 import uuid
 from contextlib import asynccontextmanager
 
-from bifrost import UserError, context, tables
+from bifrost import UserError, context
 
+from modules.record_tables import tables
 from modules import assets, docs_access, revisions
 from modules.asset_traits import public_trait_keys
 

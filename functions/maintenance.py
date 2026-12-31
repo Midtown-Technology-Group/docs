@@ -6,8 +6,9 @@ import re
 import time
 from typing import Any
 
-from bifrost import UserError, context, tables, users, workflow
+from bifrost import UserError, context, users, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 from modules.itglue_api import attributes, scrub_secrets
 from modules.migration_core import (

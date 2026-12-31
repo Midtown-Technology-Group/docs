@@ -15,8 +15,9 @@ import re
 from typing import Any
 from urllib.parse import quote
 
-from bifrost import UserError, context, organizations, tables, tool
+from bifrost import UserError, context, organizations, tool
 
+from modules.record_tables import tables
 from functions.document_mutations import docs_bulk_archive_documents, docs_update_document
 from functions.revisions import EDITABLE_KINDS, _audit, _authorized_record, docs_update_record
 from modules import assets, docs_access, revisions

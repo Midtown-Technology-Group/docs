@@ -4,8 +4,9 @@ from __future__ import annotations
 from time import monotonic
 from uuid import UUID, uuid5
 
-from bifrost import UserError, context, tables, workflow, workflows
+from bifrost import UserError, context, workflow, workflows
 
+from modules.record_tables import tables
 from functions import export_recovery, migration, navigation
 from modules import docs_access
 from modules.assets import ASSETS_TABLE, CONFIGURATION_TYPE_ID, UPGRADE_ID, UPGRADES_TABLE, VERSION, asset_fields, is_ready

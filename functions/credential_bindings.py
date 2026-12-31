@@ -19,8 +19,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from bifrost import UserError, context, integrations, organizations, tables, workflow
+from bifrost import UserError, context, integrations, organizations, workflow
 
+from modules.record_tables import tables
 from modules import credential_bindings as cb
 from modules.docs_access import require_provider_admin
 

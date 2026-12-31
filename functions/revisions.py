@@ -5,8 +5,9 @@ from __future__ import annotations
 from contextlib import nullcontext
 from typing import Any
 
-from bifrost import UserError, context, tables, workflow
+from bifrost import UserError, context, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access, record_journal, revisions
 from functions import record_writes
 from modules.record_references import validate_document_references

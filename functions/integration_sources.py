@@ -8,8 +8,9 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from bifrost import UserError, tables, workflow
+from bifrost import UserError, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 
 SOURCES_TABLE = "docs-integration-sources"

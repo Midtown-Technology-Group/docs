@@ -11,8 +11,9 @@ from datetime import datetime, timezone
 from ipaddress import ip_address
 from typing import Any
 
-from bifrost import UserError, tables, workflow
+from bifrost import UserError, workflow
 
+from modules.record_tables import tables
 from functions.catalog import docs_list_organizations
 from modules import assets, docs_access, record_journal as journal, revisions
 from modules.asset_traits import compatible_traits, validate_asset
