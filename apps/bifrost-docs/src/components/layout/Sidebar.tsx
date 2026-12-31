@@ -1,7 +1,7 @@
 import { assetIcon } from "@/components/AssetIcon";
 import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { FileText, Home, KeyRound, MapPin, PanelLeft, PanelLeftClose, Search, X, Globe, ShieldCheck } from "lucide-react";
+import { FileText, Home, KeyRound, MapPin, PanelLeft, PanelLeftClose, Search, X, Globe, ShieldCheck, Server } from "lucide-react";
 import { tables, useWorkflowMutation } from "@/lib/data";
 import { cn } from "@/lib/ds-utils";
 import { coreCountTargets, isCatalogKind } from "@/lib/catalog";
@@ -264,7 +264,7 @@ export function Sidebar({
   const access = useMyAccess(organizationId);
   const visibleTypes = types.filter((item) => canSeeType(access, "flexible-assets", item.id));
   const navigationItems = useMemo(() => {
-    const native = ["passwords", "locations", "documents", "domains", "ssl-certificates"].filter((item) => canSeeType(access, item));
+    const native = ["passwords", "locations", "documents", "domains", "ssl-certificates", "racks"].filter((item) => canSeeType(access, item));
     return [...native, ...visibleTypes.map((type) => `asset:${type.id}`)];
   }, [access, visibleTypes]);
   const navigationLayout = useMemo(() => savedNavigation ? reconcileNavigation(savedNavigation, navigationItems) : null, [savedNavigation, navigationItems]);
@@ -275,6 +275,7 @@ export function Sidebar({
       documents: { name: "Documents", icon: FileText, href: href("documents"), count: counts.documents, isCurrent: documentCatalog || undefined },
       domains: { name: "Domains", icon: Globe, href: href("domains"), count: counts.domains },
       "ssl-certificates": { name: "SSL certificates", icon: ShieldCheck, href: href("ssl-certificates"), count: counts["ssl-certificates"] },
+      racks: { name: "Racks", icon: Server, href: href("racks"), count: counts.racks },
     } as const;
     if (key in native) return native[key as keyof typeof native];
     const type = visibleTypes.find((item) => `asset:${item.id}` === key);

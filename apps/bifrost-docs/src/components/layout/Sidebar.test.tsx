@@ -243,7 +243,7 @@ describe("Sidebar realtime data", () => {
     mocks.subscribe.mockReturnValue(vi.fn());
     render(<MemoryRouter><Sidebar isMobileMenuOpen={false} setIsMobileMenuOpen={vi.fn()} onSearchClick={vi.fn()} /><OrgHomePage /></MemoryRouter>);
     const tiles = await screen.findByRole("navigation", { name: "Record types" });
-    await waitFor(() => expect(within(tiles).getAllByText("3")).toHaveLength(6));
+    await waitFor(() => expect(within(tiles).getAllByText("3")).toHaveLength(7));
     await screen.findByRole("navigation", { name: "Documentation navigation" });
     for (const table of ["docs-documents", "docs-locations", "docs-domains", "docs-ssl-certificates", "docs-passwords"]) {
       const reads = mocks.query.mock.calls.filter(([name, q]) => name === table && q.limit === 1 && q.where.organization_id === "org-a");

@@ -2890,3 +2890,279 @@ tables:
           - call: has_role
             args:
             - Bifrost Docs Administrator
+  f7f7376b-f453-5c14-80f6-a3de7dc0ad41:
+    id: f7f7376b-f453-5c14-80f6-a3de7dc0ad41
+    name: docs-racks
+    description: Equipment racks. Written only by the rack workflows.
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: name
+        type: string
+      - name: status
+        type: string
+      - name: height_u
+        type: int
+      - name: top_down
+        type: bool
+      - name: location_id
+        type: string
+      - name: room
+        type: string
+      - name: serial_number
+        type: string
+      - name: asset_tag
+        type: string
+      - name: power_capacity_w
+        type: int
+      - name: notes
+        type: string
+    policies:
+    - *asset003
+    - name: docs_rack_read
+      description: Provider users see all clients; customer roles see their organization only. Customer users also need an asset-type grant.
+      actions:
+      - read
+      when:
+        and:
+        - or:
+          - call: has_role
+            args:
+            - Bifrost Docs Reader
+          - call: has_role
+            args:
+            - Bifrost Docs Editor
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator
+        - or:
+          - and:
+            - user: is_provider_org
+            - or:
+              - *id001
+              - and:
+                - or:
+                  - not:
+                      in:
+                      - user: user_id
+                      - claims: docs_staff_types_limited
+                  - in:
+                    - racks
+                    - claims: docs_staff_types
+                - or:
+                  - not:
+                      in:
+                      - user: user_id
+                      - claims: docs_staff_orgs_limited
+                  - in:
+                    - row: organization_id
+                    - claims: docs_staff_orgs
+          - and:
+            - eq:
+              - row: organization_id
+              - user: organization_id
+            - in:
+              - racks
+              - claims: docs_allowed_types
+  12ec4c06-510a-59f3-bdc8-f1dc0a480d2e:
+    id: 12ec4c06-510a-59f3-bdc8-f1dc0a480d2e
+    name: docs-rack-devices
+    description: Equipment placed in racks, or waiting for a place. Written only by the rack workflows.
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: name
+        type: string
+      - name: role
+        type: string
+      - name: manufacturer
+        type: string
+      - name: model
+        type: string
+      - name: u_height
+        type: int
+      - name: full_depth
+        type: bool
+      - name: power_draw_w
+        type: int
+      - name: ports
+        type: json
+      - name: status
+        type: string
+      - name: rack_id
+        type: string
+      - name: position_u
+        type: int
+      - name: face
+        type: string
+      - name: asset_id
+        type: string
+      - name: serial_number
+        type: string
+      - name: asset_tag
+        type: string
+      - name: notes
+        type: string
+    policies:
+    - *asset003
+    - name: docs_rack_read
+      description: Provider users see all clients; customer roles see their organization only. Customer users also need an asset-type grant.
+      actions:
+      - read
+      when:
+        and:
+        - or:
+          - call: has_role
+            args:
+            - Bifrost Docs Reader
+          - call: has_role
+            args:
+            - Bifrost Docs Editor
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator
+        - or:
+          - and:
+            - user: is_provider_org
+            - or:
+              - *id001
+              - and:
+                - or:
+                  - not:
+                      in:
+                      - user: user_id
+                      - claims: docs_staff_types_limited
+                  - in:
+                    - racks
+                    - claims: docs_staff_types
+                - or:
+                  - not:
+                      in:
+                      - user: user_id
+                      - claims: docs_staff_orgs_limited
+                  - in:
+                    - row: organization_id
+                    - claims: docs_staff_orgs
+          - and:
+            - eq:
+              - row: organization_id
+              - user: organization_id
+            - in:
+              - racks
+              - claims: docs_allowed_types
+  9ca1d3c7-7f45-5ee3-afa0-ad0b67b0a40b:
+    id: 9ca1d3c7-7f45-5ee3-afa0-ad0b67b0a40b
+    name: docs-rack-cables
+    description: Cables between two rack device ports. Written only by the rack workflows.
+    schema:
+      columns:
+      - name: organization_id
+        type: string
+      - name: a_device_id
+        type: string
+      - name: a_port
+        type: string
+      - name: b_device_id
+        type: string
+      - name: b_port
+        type: string
+      - name: kind
+        type: string
+      - name: status
+        type: string
+      - name: label
+        type: string
+      - name: color
+        type: string
+      - name: length_cm
+        type: int
+      - name: notes
+        type: string
+    policies:
+    - *asset003
+    - name: docs_rack_read
+      description: Provider users see all clients; customer roles see their organization only. Customer users also need an asset-type grant.
+      actions:
+      - read
+      when:
+        and:
+        - or:
+          - call: has_role
+            args:
+            - Bifrost Docs Reader
+          - call: has_role
+            args:
+            - Bifrost Docs Editor
+          - call: has_role
+            args:
+            - Bifrost Docs Administrator
+        - or:
+          - and:
+            - user: is_provider_org
+            - or:
+              - *id001
+              - and:
+                - or:
+                  - not:
+                      in:
+                      - user: user_id
+                      - claims: docs_staff_types_limited
+                  - in:
+                    - racks
+                    - claims: docs_staff_types
+                - or:
+                  - not:
+                      in:
+                      - user: user_id
+                      - claims: docs_staff_orgs_limited
+                  - in:
+                    - row: organization_id
+                    - claims: docs_staff_orgs
+          - and:
+            - eq:
+              - row: organization_id
+              - user: organization_id
+            - in:
+              - racks
+              - claims: docs_allowed_types
+  b19f9739-3352-5a2c-8f7f-7d22cfbfc902:
+    id: b19f9739-3352-5a2c-8f7f-7d22cfbfc902
+    name: docs-rack-device-types
+    description: Shared hardware library used to prefill new rack devices.
+    schema:
+      columns:
+      - name: name
+        type: string
+      - name: role
+        type: string
+      - name: manufacturer
+        type: string
+      - name: model
+        type: string
+      - name: u_height
+        type: int
+      - name: full_depth
+        type: bool
+      - name: power_draw_w
+        type: int
+      - name: ports
+        type: json
+    policies:
+    - *asset003
+    - name: docs_rack_device_type_read
+      description: Hardware types are a shared library of makes and models with no customer data; every Docs user may read them.
+      actions:
+      - read
+      when:
+        or:
+        - call: has_role
+          args:
+          - Bifrost Docs Reader
+        - call: has_role
+          args:
+          - Bifrost Docs Editor
+        - call: has_role
+          args:
+          - Bifrost Docs Administrator

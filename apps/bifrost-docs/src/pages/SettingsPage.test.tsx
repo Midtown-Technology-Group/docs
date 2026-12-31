@@ -96,12 +96,12 @@ describe("navigation settings", () => {
   it("lets provider administrators create and save ordered navigation sections", async () => {
     mocks.mutate.mockResolvedValueOnce({
       sections: [{ id: "core", name: "Core", items: ["documents"] }],
-      unsectioned: ["passwords", "locations", "domains", "ssl-certificates"],
+      unsectioned: ["passwords", "locations", "domains", "ssl-certificates", "racks"],
       can_edit: true,
       default_section_id: "",
     }).mockResolvedValueOnce({
       sections: [{ id: "core", name: "Core", items: ["documents"] }, { id: "support", name: "Support", items: [] }],
-      unsectioned: ["passwords", "locations", "domains", "ssl-certificates"],
+      unsectioned: ["passwords", "locations", "domains", "ssl-certificates", "racks"],
       can_edit: true,
       default_section_id: "",
     });
@@ -114,7 +114,7 @@ describe("navigation settings", () => {
 
     await waitFor(() => expect(mocks.mutate).toHaveBeenLastCalledWith({
       sections: [{ id: "core", name: "Core", items: ["documents"] }, { id: expect.any(String), name: "Support", items: [] }],
-      unsectioned: ["passwords", "locations", "domains", "ssl-certificates"],
+      unsectioned: ["passwords", "locations", "domains", "ssl-certificates", "racks"],
     }));
   });
 });

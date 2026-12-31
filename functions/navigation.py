@@ -7,7 +7,7 @@ from modules import assets, docs_access
 
 TABLE = "docs-navigation"
 LAYOUT = "main"
-DEDICATED = {"passwords", "locations", "documents", "domains", "ssl-certificates"}
+DEDICATED = {"passwords", "locations", "documents", "domains", "ssl-certificates", "racks"}
 
 
 async def seed_navigation(type_ids: list[str]) -> None:
@@ -17,7 +17,7 @@ async def seed_navigation(type_ids: list[str]) -> None:
     await tables.insert(TABLE, {
         "sections": [
             {"id": "core", "name": "Core", "items": [
-                "passwords", "locations", "documents", f"asset:{assets.CONFIGURATION_TYPE_ID}", "domains", "ssl-certificates",
+                "passwords", "locations", "documents", f"asset:{assets.CONFIGURATION_TYPE_ID}", "domains", "ssl-certificates", "racks",
             ]},
             {"id": "custom", "name": "Custom Assets", "items": [
                 f"asset:{key}" for key in type_ids if key != assets.CONFIGURATION_TYPE_ID

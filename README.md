@@ -30,6 +30,8 @@ syncing until you cut over.
   open-URL actions. The clipboard clears after 30 seconds.
 - **Configurations, locations, domains and SSL certificates.** These include configuration
   types and statuses, network interfaces, and expiry tracking.
+- **Racks.** Front and rear rack elevations, equipment, ports and cables, with space and power
+  totals. Equipment can link to its documentation asset. See [docs/RACKS.md](docs/RACKS.md).
 - **Live domain and certificate checks.** A daily job, plus a "Check now" button, checks TLS,
   registration (RDAP), DNS snapshots and change history, and website reachability. Results
   feed a health board and an organization home-page tile.

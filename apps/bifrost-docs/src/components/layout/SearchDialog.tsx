@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { BfButton } from "@/components/bifrost/BfButton";
 import { BfAlert } from "@/components/bifrost/BfAlert";
-import { searchKindLabel, searchKinds, useCatalogSearch, type CatalogSearchResult } from "@/lib/catalog-search";
+import { catalogSearchKinds, isRackKind, searchKindLabel, searchKinds, useCatalogSearch, type CatalogSearchResult } from "@/lib/catalog-search";
 import { useDocsOrganizations } from "./useDocsOrganizations";
 
 export type { CatalogSearchResult } from "@/lib/catalog-search";
@@ -43,7 +43,7 @@ export function SearchDialog({ open, onOpenChange, title = "Search the catalog",
   const scope = organizationScope ?? (mode.kind === "fixed" || !global ? organizationId : "");
   const minimumLength = onSelect ? 1 : 2;
   const { results, loading, error, hasMore, showMore, loadOnScroll, retry } = useCatalogSearch(query,
-    { scope, kind, assetType, includeDisabled, excludedRecord }, open && (organizationScope === undefined || !!scope), minimumLength);
+    { scope, kind, assetType, includeDisabled, excludedRecord, racks: !onSelect }, open && (organizationScope === undefined || !!scope), minimumLength);
 
   function chooseKind(kind: string) {
     setKind(kind);
@@ -63,7 +63,7 @@ export function SearchDialog({ open, onOpenChange, title = "Search the catalog",
     // The browse page filters by name. Open a card-only match directly.
     const cardOnly = (kind === "flexible-assets" || kind === "configurations") &&
       results.length > 0 && !results.some(result => result.name.toLowerCase().includes(query.trim().toLowerCase()));
-    if (kind === "all" || onSelect || cardOnly) {
+    if (kind === "all" || onSelect || cardOnly || isRackKind(kind)) {
       const first = results[0];
       if (!first || loading) return;
       if (onSelect) { void selectResult(first); return; }
@@ -82,7 +82,7 @@ export function SearchDialog({ open, onOpenChange, title = "Search the catalog",
         <Input autoFocus aria-label="Search query" placeholder={onSelect ? "Search records…" : "Search records and document content…"} value={query} onChange={event => { setQuery(event.target.value); setPreview(null); }} />
         {!targetType && <div className="flex flex-wrap gap-2" role="group" aria-label="Record type">
           <Button size="sm" type="button" variant={kind === "all" ? "default" : "outline"} aria-pressed={kind === "all"} onClick={() => chooseKind("all")}>All records</Button>
-          {searchKinds.map(item => <Button key={item} size="sm" type="button" variant={kind === item ? "default" : "outline"} aria-pressed={kind === item} onClick={() => chooseKind(item)}>{searchKindLabel(item)}</Button>)}
+          {(onSelect ? searchKinds : catalogSearchKinds).map(item => <Button key={item} size="sm" type="button" variant={kind === item ? "default" : "outline"} aria-pressed={kind === item} onClick={() => chooseKind(item)}>{searchKindLabel(item)}</Button>)}
         </div>}
         {!onSelect && <div className="flex flex-wrap items-center justify-between gap-3">
           {mode.kind === "picker" && organizationId
@@ -105,7 +105,7 @@ export function SearchDialog({ open, onOpenChange, title = "Search the catalog",
                 <span className="block truncate text-sm font-medium">{result.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{searchKindLabel(result.kind)}{result.preview && ` · ${result.preview}`}</span>
               </span>
-            </BfButton>) : searchKinds.map(item => {
+            </BfButton>) : catalogSearchKinds.map(item => {
               const group = results.filter(result => result.kind === item);
               if (!group.length) return null;
               return <section key={item}><h3 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">{searchKindLabel(item)}</h3>

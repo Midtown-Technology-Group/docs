@@ -5,9 +5,10 @@ import { ChevronDown, CornerDownLeft } from "lucide-react";
 import { recordIcons } from "./RecordChip";
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { catalogEntry } from "@/lib/catalog";
-import { searchKindLabel, searchKinds, useCatalogSearch, type CatalogSearchResult, type SearchKindFilter } from "@/lib/catalog-search";
+import { isRackKind, searchKindLabel, searchKinds, useCatalogSearch, type CatalogSearchResult, type SearchKindFilter } from "@/lib/catalog-search";
 
 export function insertRecordReference(editor: Editor, result: CatalogSearchResult, range?: Range) {
+  if (isRackKind(result.kind)) return false; // racks have no reference chip
   const node = { type: "recordReference", attrs: { reference: `${catalogEntry(result.kind).kind}:${result.id}` } };
   const { from, to } = range ?? editor.state.selection;
   const next = editor.state.doc.resolve(to).nodeAfter?.text?.[0] ?? "";
@@ -125,6 +126,7 @@ const Suggestions = forwardRef<KeyboardHandler, Props>(function Suggestions({ ed
     </div>
     <div id={listId} ref={list} role="listbox" aria-label="Record suggestions" aria-busy={loading || undefined} onScroll={loadOnScroll}>
       {results.map((result, index) => {
+        if (isRackKind(result.kind)) return null;
         const Icon = recordIcons[result.kind === "configurations" ? "flexible-assets" : result.kind];
         const selected = !choosingType && index === active;
         return <div key={`${result.kind}:${result.id}`} id={optionId(index)} role="option" aria-selected={selected}

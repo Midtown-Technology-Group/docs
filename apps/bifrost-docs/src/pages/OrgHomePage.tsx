@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Clock3, FileText, History, KeyRound, Layers, MapPin, Search, type LucideIcon, Globe, ShieldCheck, Printer } from "lucide-react";
+import { ArrowRight, Clock3, FileText, History, KeyRound, Layers, MapPin, Search, type LucideIcon, Globe, ShieldCheck, Printer, Server } from "lucide-react";
 import { tables } from "@/lib/data";
 import { BfAlert } from "@/components/bifrost/BfAlert";
 import { BfButton } from "@/components/bifrost/BfButton";
@@ -20,10 +20,11 @@ const TILES: Tile[] = [
   { kind: "locations", route: "locations", label: "Locations", icon: MapPin },
   { kind: "domains", route: "domains", label: "Domains", icon: Globe },
   { kind: "ssl-certificates", route: "ssl-certificates", label: "SSL certificates", icon: ShieldCheck },
+  { kind: "racks", route: "racks", label: "Racks", icon: Server },
   { kind: "flexible-assets", route: "assets", label: "Assets", icon: Layers },
 ];
-export const RECORD_ICONS: Record<string, LucideIcon> = { documents: FileText, passwords: KeyRound, locations: MapPin, domains: Globe, "ssl-certificates": ShieldCheck, "flexible-assets": Layers };
-const KIND_LABELS: Record<string, string> = { documents: "Document", passwords: "Password", locations: "Location", domains: "Domain", "ssl-certificates": "SSL certificate", "flexible-assets": "Asset" };
+export const RECORD_ICONS: Record<string, LucideIcon> = { documents: FileText, passwords: KeyRound, locations: MapPin, domains: Globe, "ssl-certificates": ShieldCheck, racks: Server, "flexible-assets": Layers };
+const KIND_LABELS: Record<string, string> = { documents: "Document", passwords: "Password", locations: "Location", domains: "Domain", "ssl-certificates": "SSL certificate", racks: "Rack", "flexible-assets": "Asset" };
 
 type RecentDocument = { id: string; name: string; updated?: string };
 

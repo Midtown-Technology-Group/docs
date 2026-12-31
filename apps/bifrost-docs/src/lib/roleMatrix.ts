@@ -33,6 +33,8 @@ export const ROLE_ROWS: RoleRow[] = [
   { group: "Records", action: "Check a domain or certificate now", cells: EDITORS },
   { group: "Records", action: "View history (earlier versions)", cells: ALL },
   { group: "Records", action: "Restore an earlier version", cells: EDITORS },
+  { group: "Racks", action: "Create, move and delete racks, equipment and cables", cells: EDITORS },
+  { group: "Racks", action: "Change the shared hardware library", cells: [false, false, false, false, true, true] },
   { group: "Passwords", action: "Reveal and copy passwords and one-time codes", cells: ALL },
   { group: "Passwords", action: "Change password values", cells: EDITORS },
   { group: "Documents", action: "Create and edit drafts", cells: EDITORS },
@@ -74,11 +76,11 @@ export const ROLE_SUMMARY: SummaryRow[] = [
 ];
 export const SUMMARY_NOTES = [
   "* Every organization and record type, unless an Administrator limits them in Settings → Staff access.",
-  "Granted types: the record types granted in Settings → Customer access. Passwords need the Passwords grant.",
+  "Granted types: the record types granted in Settings → Customer access. Passwords and racks each need their own grant.",
 ];
 
 export const ROLE_NOTES = [
-  "Customer users act only in their own organization and only on the record types granted to them in Settings → Customer access. Passwords need the Passwords grant.",
+  "Customer users act only in their own organization and only on the record types granted to them in Settings → Customer access. Passwords and racks each need their own grant.",
   "Provider users work across every organization and record type, unless an Administrator limits them in Settings → Staff access. Administrators are never limited.",
   "Restricted records, and their files, are visible only to Administrators; the same goes for editing or publishing them.",
   "Customer Administrators see only Exports, Runbooks and their organization's audit trail on the Administration page. Settings, access, navigation, asset types and migration are provider-only.",

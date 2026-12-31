@@ -27,7 +27,7 @@ export function BfDialog({ drawer, headerActions, onDismiss, open, onOpenChange,
   }, [open]);
 
   return (
-    <dialog ref={dialogRef} className={drawer ? "bds-dialog bds-drawer" : "bds-dialog"} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onCancel={(event) => { event.preventDefault(); onOpenChange(false); }} onClose={() => onOpenChange(false)} onClick={(event) => { if (event.target === event.currentTarget) onOpenChange(false); }}>
+    <dialog ref={dialogRef} className={drawer ? "bds-dialog bds-drawer" : "bds-dialog"} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onCancel={(event) => { if (event.target !== event.currentTarget) return; /* a nested dialog closes only itself */ event.preventDefault(); onOpenChange(false); }} onClose={(event) => { if (event.target === event.currentTarget) onOpenChange(false); }} onClick={(event) => { if (event.target === event.currentTarget) onOpenChange(false); }}>
       <div className="bds-dialog__surface">
         <header><div><h3 id={titleId}>{title}</h3>{description && <p id={descriptionId}>{description}</p>}</div>{headerActions}<button type="button" aria-label={drawer ? "Close drawer" : "Close dialog"} onClick={onDismiss ?? (() => onOpenChange(false))}><X size={18} /></button></header>
         <div className="bds-dialog__body">{children}</div>

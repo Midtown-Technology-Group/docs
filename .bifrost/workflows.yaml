@@ -137,7 +137,7 @@ workflows:
     path: functions/catalog.py
     function_name: docs_search_catalog
     type: tool
-    description: "Search authorized Bifrost Docs documents, configurations, locations, domains, SSL certificates, flexible assets, and password metadata without revealing secrets."
+    description: "Search authorized Bifrost Docs documents, configurations, locations, domains, SSL certificates, flexible assets, racks, rack equipment, and password metadata without revealing secrets."
     category: Bifrost Docs
     access_level: role_based
     role_names: ["Bifrost Docs Reader", "Bifrost Docs Editor", "Bifrost Docs Administrator"]
@@ -1057,3 +1057,91 @@ workflows:
     access_level: role_based
     role_names: ["Bifrost Docs Administrator"]
     timeout_seconds: 60
+  7b6dcb1f-a6ba-51ff-aa23-11b768b0c50e:
+    id: 7b6dcb1f-a6ba-51ff-aa23-11b768b0c50e
+    name: docs_save_rack
+    path: functions/racks.py
+    function_name: docs_save_rack
+    type: workflow
+    description: Create or edit a rack in one organization.
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ['Bifrost Docs Editor', 'Bifrost Docs Administrator']
+    timeout_seconds: 120
+  9d732cb9-cb6a-5fd9-8e51-3bbe0d105b55:
+    id: 9d732cb9-cb6a-5fd9-8e51-3bbe0d105b55
+    name: docs_delete_rack
+    path: functions/racks.py
+    function_name: docs_delete_rack
+    type: workflow
+    description: Delete a rack, optionally keeping its equipment as unracked.
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ['Bifrost Docs Editor', 'Bifrost Docs Administrator']
+    timeout_seconds: 120
+  c6b7938c-a84e-5e47-a74d-16fcc6f0790d:
+    id: c6b7938c-a84e-5e47-a74d-16fcc6f0790d
+    name: docs_save_rack_device
+    path: functions/racks.py
+    function_name: docs_save_rack_device
+    type: workflow
+    description: Create, edit, place or move rack equipment, rejecting unit conflicts.
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ['Bifrost Docs Editor', 'Bifrost Docs Administrator']
+    timeout_seconds: 120
+  ec82c996-6176-58c6-a6e6-d965c0b875ce:
+    id: ec82c996-6176-58c6-a6e6-d965c0b875ce
+    name: docs_delete_rack_device
+    path: functions/racks.py
+    function_name: docs_delete_rack_device
+    type: workflow
+    description: Delete rack equipment together with the cables connected to it.
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ['Bifrost Docs Editor', 'Bifrost Docs Administrator']
+    timeout_seconds: 120
+  57ea5181-b109-50f5-b043-1d9bc487d9c3:
+    id: 57ea5181-b109-50f5-b043-1d9bc487d9c3
+    name: docs_save_rack_cable
+    path: functions/racks.py
+    function_name: docs_save_rack_cable
+    type: workflow
+    description: Connect two device ports, or edit a cable, allowing one cable per port.
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ['Bifrost Docs Editor', 'Bifrost Docs Administrator']
+    timeout_seconds: 120
+  820ca89b-a69d-54d7-901b-efd2901d2ce8:
+    id: 820ca89b-a69d-54d7-901b-efd2901d2ce8
+    name: docs_delete_rack_cable
+    path: functions/racks.py
+    function_name: docs_delete_rack_cable
+    type: workflow
+    description: Disconnect and delete one cable.
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ['Bifrost Docs Editor', 'Bifrost Docs Administrator']
+    timeout_seconds: 120
+  9db77fe9-7cfe-5a05-9021-fd3f0485aaed:
+    id: 9db77fe9-7cfe-5a05-9021-fd3f0485aaed
+    name: docs_save_rack_device_type
+    path: functions/racks.py
+    function_name: docs_save_rack_device_type
+    type: workflow
+    description: Create or edit a shared hardware type. Existing devices keep their own values.
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ['Bifrost Docs Editor', 'Bifrost Docs Administrator']
+    timeout_seconds: 120
+  b17f8c21-a3e8-5ca0-9a70-e5e411848d0f:
+    id: b17f8c21-a3e8-5ca0-9a70-e5e411848d0f
+    name: docs_delete_rack_device_type
+    path: functions/racks.py
+    function_name: docs_delete_rack_device_type
+    type: workflow
+    description: Delete a shared hardware type. Existing devices are unchanged.
+    category: Bifrost Docs
+    access_level: role_based
+    role_names: ['Bifrost Docs Editor', 'Bifrost Docs Administrator']
+    timeout_seconds: 120
