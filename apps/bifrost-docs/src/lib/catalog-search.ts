@@ -3,9 +3,13 @@ import { catalogEntry, catalogEnabledWhere, CONFIGURATION_ASSET_TYPE_ID } from "
 import { tables } from "./data";
 
 export const searchKinds = ["documents", "passwords", "configurations", "locations", "domains", "ssl-certificates", "flexible-assets"] as const;
-type SearchKind = typeof searchKinds[number];
+/** Racks open their own pages; they are found by search but cannot be linked as related items. */
+export const catalogSearchKinds = [...searchKinds, "racks", "rack-devices"] as const;
+type SearchKind = typeof catalogSearchKinds[number];
+const rackKinds = { racks: { label: "Racks", table: "docs-racks" }, "rack-devices": { label: "Rack equipment", table: "docs-rack-devices" } };
+export const isRackKind = (kind: string): kind is keyof typeof rackKinds => kind in rackKinds;
 export type SearchKindFilter = SearchKind | "all";
-export const searchKindLabel = (kind: SearchKind) => kind === "configurations" ? "Configurations" : catalogEntry(kind).label;
+export const searchKindLabel = (kind: SearchKind) => kind === "configurations" ? "Configurations" : isRackKind(kind) ? rackKinds[kind].label : catalogEntry(kind).label;
 const searchPageSize = 8;
 const queryPageSize = 50;
 
@@ -21,6 +25,8 @@ const searchFields: Record<SearchKind, string[]> = {
   passwords: ["username"],
   "ssl-certificates": ["host"],
   domains: ["registrar_name"],
+  racks: ["room", "serial_number", "asset_tag"],
+  "rack-devices": ["serial_number", "asset_tag", "model"],
 };
 
 function searchSnippet(value: unknown) {
@@ -30,6 +36,8 @@ function searchSnippet(value: unknown) {
 type SearchOptions = {
   scope: string; kind?: string; assetType?: string; includeDisabled?: boolean;
   excludedRecord?: { id: string; kind: string };
+  /** Also search racks and rack equipment. */
+  racks?: boolean;
 };
 
 type SearchCursor = { filterIndex: number; offset: number; pending?: CatalogSearchResult };
@@ -40,15 +48,16 @@ type SearchGroup = {
 };
 
 async function searchCatalogPage(query: string, options: SearchOptions, signal: AbortSignal, previous?: SearchResponse, retry = false) {
-  const { scope, kind = "all", assetType, includeDisabled, excludedRecord } = options;
-  const kinds = searchKinds.filter(item => kind === "all" ? item !== "configurations" : item === kind);
+  const { scope, kind = "all", assetType, includeDisabled, excludedRecord, racks } = options;
+  const kinds = (racks ? catalogSearchKinds : searchKinds).filter(item => kind === "all" ? item !== "configurations" : item === kind);
   const excludedKind = excludedRecord?.kind === "configurations" ? "flexible-assets" : excludedRecord?.kind;
   const term = query.toLowerCase();
   const pages = await Promise.all(kinds.map(async (kind) => {
     const group = previous?.groups.get(kind);
     const shouldContinue = group?.next && retry === Boolean(group.error);
     if (group && !shouldContinue) return { kind, group, results: [] };
-    const entry = catalogEntry(kind);
+    const table = isRackKind(kind) ? rackKinds[kind].table : catalogEntry(kind).table;
+    const recordKind = isRackKind(kind) ? kind : catalogEntry(kind).kind;
     const seen = new Set(group?.seen);
     const start = group?.next ?? { filterIndex: 0, offset: 0 };
     const results = start.pending ? [start.pending] : [];
@@ -59,7 +68,7 @@ async function searchCatalogPage(query: string, options: SearchOptions, signal: 
       ...(scope ? { organization_id: scope } : {}),
       ...(assetType ? { flexible_asset_type_id: assetType } : {}),
       ...(kind === "configurations" ? { flexible_asset_type_id: CONFIGURATION_ASSET_TYPE_ID } : {}),
-      ...catalogEnabledWhere(entry.kind, includeDisabled),
+      ...(isRackKind(kind) ? {} : catalogEnabledWhere(catalogEntry(kind).kind, includeDisabled)),
     };
     let next = start;
     try {
@@ -69,14 +78,14 @@ async function searchCatalogPage(query: string, options: SearchOptions, signal: 
         while (!signal.aborted) {
           const pageOffset = offset;
           next = { filterIndex, offset };
-          const response = await tables.query(entry.table, { where: { ...where, ...filters[filterIndex] }, limit: pageSize, offset, skip_count: true, order_by: "name", order_dir: "asc" });
+          const response = await tables.query(table, { where: { ...where, ...filters[filterIndex] }, limit: pageSize, offset, skip_count: true, order_by: "name", order_dir: "asc" });
           const rows = response.documents ?? [];
           for (const row of rows) {
             offset++;
             const data = row.data ?? {};
             if (seen.has(row.id) || (scope && data.organization_id !== scope)) continue;
             if (where.flexible_asset_type_id && data.flexible_asset_type_id !== where.flexible_asset_type_id) continue;
-            if (row.id === excludedRecord?.id && entry.kind === excludedKind) continue;
+            if (row.id === excludedRecord?.id && recordKind === excludedKind) continue;
             if (!includeDisabled && (data.is_enabled === false || data.archived === true)) continue;
             const cardMatch = typeof data.integration_card_search === "string"
               ? data.integration_card_search.split("\n").find(line => line.toLowerCase().includes(term))
@@ -127,11 +136,11 @@ type SearchRequest = { key: string; page: number; attempt: number };
 type CompletedSearch = SearchRequest & { data: SearchResponse };
 const noResults: CatalogSearchResult[] = [];
 
-export function useCatalogSearch(query: string, { scope, kind, assetType, includeDisabled, excludedRecord }: SearchOptions, enabled: boolean, minimumLength = 2) {
+export function useCatalogSearch(query: string, { scope, kind, assetType, includeDisabled, excludedRecord, racks }: SearchOptions, enabled: boolean, minimumLength = 2) {
   const term = query.trim();
   const excludedId = excludedRecord?.id;
   const excludedKind = excludedRecord?.kind;
-  const key = JSON.stringify([term, scope, kind, assetType, includeDisabled, excludedId, excludedKind]);
+  const key = JSON.stringify([term, scope, kind, assetType, includeDisabled, excludedId, excludedKind, racks]);
   const [request, setRequest] = useState<SearchRequest>({ key, page: 0, attempt: 0 });
   const page = request.key === key ? request.page : 0;
   const attempt = request.key === key ? request.attempt : 0;
@@ -150,7 +159,7 @@ export function useCatalogSearch(query: string, { scope, kind, assetType, includ
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       const data = await searchCatalogPage(term, {
-        scope, kind, assetType, includeDisabled,
+        scope, kind, assetType, includeDisabled, racks,
         excludedRecord: excludedId && excludedKind ? { id: excludedId, kind: excludedKind } : undefined,
       }, controller.signal, previous?.data, previous !== undefined && previous.attempt !== attempt);
       if (controller.signal.aborted) return;
@@ -159,7 +168,7 @@ export function useCatalogSearch(query: string, { scope, kind, assetType, includ
       setResponse(next);
     }, page === 0 && attempt === 0 ? 200 : 0);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [searching, term, key, scope, kind, assetType, includeDisabled, excludedId, excludedKind, page, attempt]);
+  }, [searching, term, key, scope, kind, assetType, includeDisabled, excludedId, excludedKind, racks, page, attempt]);
 
   function showMore() {
     if (loading || !current?.data.hasMore) return;

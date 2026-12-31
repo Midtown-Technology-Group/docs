@@ -14,7 +14,7 @@ Generated from `apps/bifrost-docs/src/lib/roleMatrix.ts`. The same tables are in
 | Provider Administrator | All | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 * Every organization and record type, unless an Administrator limits them in Settings → Staff access.
-Granted types: the record types granted in Settings → Customer access. Passwords need the Passwords grant.
+Granted types: the record types granted in Settings → Customer access. Passwords and racks each need their own grant.
 
 ## Every permission
 
@@ -29,6 +29,13 @@ Granted types: the record types granted in Settings → Customer access. Passwor
 | Check a domain or certificate now | — | ✓ | ✓ | — | ✓ | ✓ |
 | View history (earlier versions) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Restore an earlier version | — | ✓ | ✓ | — | ✓ | ✓ |
+
+### Racks
+
+| Action | Customer Reader | Customer Editor | Customer Administrator | Provider Reader | Provider Editor | Provider Administrator |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Create, move and delete racks, equipment and cables | — | ✓ | ✓ | — | ✓ | ✓ |
+| Change the shared hardware library | — | — | — | — | ✓ | ✓ |
 
 ### Passwords
 
@@ -69,7 +76,7 @@ Granted types: the record types granted in Settings → Customer access. Passwor
 
 ## Notes
 
-- Customer users act only in their own organization and only on the record types granted to them in Settings → Customer access. Passwords need the Passwords grant.
+- Customer users act only in their own organization and only on the record types granted to them in Settings → Customer access. Passwords and racks each need their own grant.
 - Provider users work across every organization and record type, unless an Administrator limits them in Settings → Staff access. Administrators are never limited.
 - Restricted records, and their files, are visible only to Administrators; the same goes for editing or publishing them.
 - Customer Administrators see only Exports, Runbooks and their organization's audit trail on the Administration page. Settings, access, navigation, asset types and migration are provider-only.

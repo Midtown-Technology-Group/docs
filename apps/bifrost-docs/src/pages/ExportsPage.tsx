@@ -22,7 +22,7 @@ export const exportWorkflowRefs = {
   remove: "functions/exports.py::docs_export_delete",
 } as const;
 
-export type ExportKind = "documents" | "document_folders" | "locations" | "passwords" | "password_folders" | "domains" | "ssl_certificates" | "flexible_asset_types" | "flexible_assets" | "attachments";
+export type ExportKind = "documents" | "document_folders" | "locations" | "passwords" | "password_folders" | "domains" | "ssl_certificates" | "flexible_asset_types" | "flexible_assets" | "racks" | "rack_devices" | "rack_cables" | "attachments";
 export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   documents: "Documents (with HTML content)",
   document_folders: "Document folders",
@@ -33,6 +33,9 @@ export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   ssl_certificates: "SSL certificates",
   flexible_asset_types: "Asset types",
   flexible_assets: "Assets",
+  racks: "Racks",
+  rack_devices: "Rack equipment",
+  rack_cables: "Rack cables",
   attachments: "Attachments and images",
 };
 const ALL_KINDS = Object.keys(EXPORT_KIND_LABELS) as ExportKind[];

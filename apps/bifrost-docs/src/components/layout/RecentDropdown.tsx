@@ -12,6 +12,7 @@ const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
   locations: MapPin,
   domains: Globe,
   "ssl-certificates": ShieldCheck,
+  racks: Server,
   "flexible-assets": Layers,
 };
 
@@ -22,6 +23,7 @@ const KIND_ROUTES: Record<string, string> = {
   locations: "locations",
   domains: "domains",
   "ssl-certificates": "ssl-certificates",
+  racks: "racks",
   "flexible-assets": "flexible-assets",
   "flexible-asset-types": "flexible-asset-types",
   "document-folders": "document-folders",

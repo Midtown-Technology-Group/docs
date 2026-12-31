@@ -15,7 +15,7 @@ export const NAVIGATION_UPDATED_EVENT = "bifrost-docs:navigation-updated";
 export function initialNavigation(): DocsNavigation {
   return {
     sections: [
-      { id: "core", name: "Core", items: ["passwords", "locations", "documents", "domains", "ssl-certificates"] },
+      { id: "core", name: "Core", items: ["passwords", "locations", "documents", "domains", "ssl-certificates", "racks"] },
       { id: "custom-assets", name: "Custom Assets", items: [] },
     ],
     unsectioned: [],

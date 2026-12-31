@@ -106,6 +106,8 @@ async def docs_search_catalog(
         ("password_metadata", "docs-passwords", "name", "username"),
         ("domain", "docs-domains", "name", "registrar_name"),
         ("ssl_certificate", "docs-ssl-certificates", "name", "host", None),
+        ("rack", "docs-racks", "name", "room", None),
+        ("rack_device", "docs-rack-devices", "name", "serial_number", None),
     )
     destination_routes = {
         "document": "documents",
@@ -114,12 +116,14 @@ async def docs_search_catalog(
         "password_metadata": "passwords",
         "domain": "domains",
         "ssl_certificate": "ssl-certificates",
+        "rack": "racks",
+        "rack_device": "rack-devices",
     }
     # Workflows bypass row policies, so restricted rows are excluded here
     # unless the caller is a Docs Administrator.
     include_restricted = await caller_is_docs_admin()
     granted = await allowed_types(target_org_id)
-    type_keys = {"document": "documents", "location": "locations", "flexible_asset": "flexible-assets", "password_metadata": "passwords", "domain": "domains", "ssl_certificate": "ssl-certificates"}
+    type_keys = {"document": "documents", "location": "locations", "flexible_asset": "flexible-assets", "password_metadata": "passwords", "domain": "domains", "ssl_certificate": "ssl-certificates", "rack": "racks", "rack_device": "racks"}
     restricted_tables = {"docs-documents", "docs-passwords", assets.ASSETS_TABLE, "docs-domains", "docs-ssl-certificates"}
     results: list[dict[str, Any]] = []
     specs = tuple(item if len(item) == 5 else (*item, None) for item in specs)

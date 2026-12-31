@@ -129,9 +129,11 @@ export function lowerLabel(label: string): string {
 }
 
 /** Identical query arguments let the home tiles share the sidebar's scoped reads. */
-export function coreCountTargets(organizationId: string) {
-  return (["passwords", "locations", "documents", "domains", "ssl-certificates"] as const).map(key => ({
+export function coreCountTargets(organizationId: string): Array<{ key: string; table: string; where: Record<string, unknown> }> {
+  const targets: Array<{ key: string; table: string; where: Record<string, unknown> }> = (["passwords", "locations", "documents", "domains", "ssl-certificates"] as const).map(key => ({
     key, table: catalogEntry(key).table,
     where: { ...enabledRecordWhere(), ...(organizationId ? { organization_id: organizationId } : {}), ...catalogEnabledWhere(key) },
   }));
+  // Racks have their own pages and lifecycle, not the catalog's enabled and archived states.
+  return [...targets, { key: "racks", table: "docs-racks", where: organizationId ? { organization_id: organizationId } : {} }];
 }

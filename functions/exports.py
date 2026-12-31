@@ -104,6 +104,12 @@ KINDS: dict[str, dict[str, Any]] = {
                              "columns": ["id", "organization_id", "name", "icon", "active", "fields", "source_system", "source_id"]},
     "flexible_assets": {"table": assets.ASSETS_TABLE, "type_key": "flexible-assets", "restricted": True,
                         "columns": ["id", "organization_id", "flexible_asset_type_id", "name", "traits", "is_enabled", "archived", "restricted", "source_system", "source_id", "source_updated_at"]},
+    "racks": {"table": "docs-racks", "type_key": "racks", "restricted": False, "optional": True,
+              "columns": ["id", "organization_id", "name", "location_id", "room", "status", "height_u", "top_down", "serial_number", "asset_tag", "power_capacity_w", "notes"]},
+    "rack_devices": {"table": "docs-rack-devices", "type_key": "racks", "restricted": False, "optional": True,
+                     "columns": ["id", "organization_id", "rack_id", "position_u", "u_height", "face", "full_depth", "name", "role", "status", "manufacturer", "model", "serial_number", "asset_tag", "asset_id", "power_draw_w", "ports", "notes"]},
+    "rack_cables": {"table": "docs-rack-cables", "type_key": "racks", "restricted": False, "optional": True,
+                    "columns": ["id", "organization_id", "a_device_id", "a_port", "b_device_id", "b_port", "kind", "status", "label", "color", "length_cm", "notes"]},
     "attachments": {"table": "docs-attachments", "type_key": None, "restricted": True,
                     "columns": ["id", "organization_id", "parent_type", "parent_id", "file_kind", "file_name", "content_type", "size_bytes", "sha256", "restricted", "quarantined", "storage_location", "storage_path", "export_path", "included_in_export"]},
 }

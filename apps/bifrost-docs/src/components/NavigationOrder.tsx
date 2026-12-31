@@ -1,10 +1,10 @@
 import { assetIcon } from "@/components/AssetIcon";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { FileText, Globe, GripVertical, KeyRound, MapPin, ShieldCheck, Trash2 } from "lucide-react";
+import { FileText, Globe, GripVertical, KeyRound, MapPin, ShieldCheck, Server, Trash2 } from "lucide-react";
 import { moveNavigationItem, removeNavigationSection, type DocsNavigation } from "@/lib/navigation";
 import "./NavigationOrder.css";
 
-const icons: Record<string, typeof FileText> = { passwords: KeyRound, locations: MapPin, documents: FileText, domains: Globe, "ssl-certificates": ShieldCheck };
+const icons: Record<string, typeof FileText> = { passwords: KeyRound, locations: MapPin, documents: FileText, domains: Globe, "ssl-certificates": ShieldCheck, racks: Server };
 type Source = { group: number; index: number | null; label: string };
 type Position = { group: number; index: number };
 type Drag = { source: Source; target: Position | null; x: number; y: number };

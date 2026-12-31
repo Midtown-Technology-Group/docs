@@ -195,7 +195,7 @@ function BackupSection({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
   </Card>;
 }
 
-const navigationLabels: Record<string, string> = { passwords: "Passwords", locations: "Locations", documents: "Documents", domains: "Domains", "ssl-certificates": "SSL certificates" };
+const navigationLabels: Record<string, string> = { passwords: "Passwords", locations: "Locations", documents: "Documents", domains: "Domains", "ssl-certificates": "SSL certificates", racks: "Racks" };
 
 function NavigationSettingsSection() {
   const readNavigation = useWorkflowMutation<DocsNavigation>(NAVIGATION_WORKFLOW);
