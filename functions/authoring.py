@@ -14,8 +14,9 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 from urllib.parse import parse_qs, urlparse
 
-from bifrost import UserError, context, files, tables, tool
+from bifrost import UserError, context, files, tool
 
+from modules.record_tables import tables
 from functions.attachments import docs_delete_attachment, docs_register_attachment
 from functions.file_grants import docs_ensure_file_grant
 from functions.indexing import sync_document_index

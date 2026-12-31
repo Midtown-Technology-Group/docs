@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from bifrost import UserError, context, files, tables, workflow
+from bifrost import UserError, context, files, workflow
+from modules.record_tables import tables
 from modules import docs_access, revisions
 from modules.docs_access import caller_is_docs_admin, is_unrestricted, require_editor, require_unrestricted_or_admin
 from modules.document_metadata import normalize as normalize_metadata

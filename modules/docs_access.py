@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from bifrost import UserError, context, roles, tables
+from bifrost import UserError, context, roles
 
+from modules.record_tables import tables
 from modules import assets
 
 ADMIN_ROLE = "Bifrost Docs Administrator"

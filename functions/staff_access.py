@@ -21,8 +21,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from bifrost import UserError, context, organizations, roles, tables, users, workflow
+from bifrost import UserError, context, organizations, roles, users, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 from modules.docs_access import ADMIN_ROLE, EDITOR_ROLE, READER_ROLE, STAFF_TABLE, grant_file_segment
 from modules.migration_core import stable_id

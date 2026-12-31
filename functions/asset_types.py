@@ -11,8 +11,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from bifrost import UserError, context, tables, workflow
+from bifrost import UserError, context, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 from modules import record_journal as journal
 from modules.migration_core import shared_asset_type_id, stable_id

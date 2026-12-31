@@ -14,8 +14,9 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from typing import Any
 
-from bifrost import UserError, context, integrations, tables, workflow
+from bifrost import UserError, context, integrations, workflow
 
+from modules.record_tables import tables
 from functions.export_recovery import _open_archive, _source_api
 from modules import assets, docs_access, record_journal, revisions, source_orgs
 from modules.docs_access import caller_is_provider, require_docs_admin, require_editor, require_type, require_unrestricted_or_admin

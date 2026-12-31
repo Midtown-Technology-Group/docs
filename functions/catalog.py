@@ -7,8 +7,9 @@ import asyncio
 from typing import Any
 from urllib.parse import quote
 
-from bifrost import UserError, context, organizations, tables, tool, workflow
+from bifrost import UserError, context, organizations, tool, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 from modules.docs_access import allowed_types, caller_is_docs_admin, is_unrestricted, type_allowed
 

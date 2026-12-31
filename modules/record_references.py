@@ -2,7 +2,8 @@
 from html.parser import HTMLParser
 import re
 
-from bifrost import UserError, tables
+from bifrost import UserError
+from modules.record_tables import tables
 from modules import assets, docs_access
 
 TARGETS = {

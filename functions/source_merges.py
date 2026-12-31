@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from bifrost import UserError, integrations, tables, workflow
+from bifrost import UserError, integrations, workflow
 
+from modules.record_tables import tables
 from functions.migration import (
     ACTIVE_STATUSES,
     MAP_TABLE,

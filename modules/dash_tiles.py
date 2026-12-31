@@ -20,7 +20,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from bifrost import UserError, tables
+from bifrost import UserError
+
+from modules.record_tables import tables
 
 TABLE = "docs-dash-tiles"
 STATUSES = ("ok", "warning", "critical", "unknown")

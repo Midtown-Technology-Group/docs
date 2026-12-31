@@ -20,8 +20,9 @@ from typing import Any
 
 import httpx
 
-from bifrost import UserError, context, tables, workflow
+from bifrost import UserError, context, workflow
 
+from modules.record_tables import tables
 from modules import dash_tiles, docs_access
 from modules import site_checks as sc
 

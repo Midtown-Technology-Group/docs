@@ -17,8 +17,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from bifrost import UserError, context, knowledge, organizations, tables, tool, workflow
+from bifrost import UserError, context, knowledge, organizations, tool, workflow
 
+from modules.record_tables import tables
 from modules import docs_access, file_hold
 from modules.image_descriptions import (
     ImageBudget,

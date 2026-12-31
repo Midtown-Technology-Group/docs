@@ -16,8 +16,9 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 import httpx
-from bifrost import UserError, config, context, files, integrations, tables, tool, workflow, workflows
+from bifrost import UserError, config, context, files, integrations, tool, workflow, workflows
 
+from modules.record_tables import tables
 from functions.migration import (
     ACTIVE_STATUSES, ATTACHMENTS_TABLE, FILE_ORG_GRANTS_TABLE, ITEMS_TABLE,
     TRANSFER_VERSION, _absolute_platform_url, _attachment_storage_path, _data,

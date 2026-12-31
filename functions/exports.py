@@ -37,8 +37,9 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from bifrost import UserError, context, files, organizations, tables, workflow, workflows
+from bifrost import UserError, context, files, organizations, workflow, workflows
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 from modules.document_metadata import METADATA_FIELDS
 from modules import runbook_html as rb

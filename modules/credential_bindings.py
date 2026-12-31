@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from bifrost import tables
 
+from modules.record_tables import tables
 from modules.assets import ASSETS_TABLE, CONFIGURATION_TYPE_ID
 from modules.migration_core import stable_id
 

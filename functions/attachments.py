@@ -6,8 +6,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from bifrost import UserError, context, files, tables, workflow
+from bifrost import UserError, context, files, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 from modules.docs_access import require_docs_admin, require_editor, require_unrestricted_or_admin
 from modules.migration_core import safe_file_name

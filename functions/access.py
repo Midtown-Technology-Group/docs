@@ -17,8 +17,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from bifrost import UserError, context, organizations, tables, users, workflow
+from bifrost import UserError, context, organizations, users, workflow
 
+from modules.record_tables import tables
 from modules import assets
 from modules.docs_access import (ALL_ASSETS, CORE_TYPES, DEFAULT_CUSTOMER_TYPES, DEFAULT_PRINCIPAL, GRANTS_TABLE, MODE_PRINCIPAL, allowed_types,
                                  caller_is_provider, grant_file_prefixes, require_docs_admin)

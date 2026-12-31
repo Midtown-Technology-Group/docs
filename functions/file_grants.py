@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from bifrost import UserError, context, tables, workflow
+from bifrost import UserError, context, workflow
 
+from modules.record_tables import tables
 from modules import docs_access
 from modules.migration_core import stable_id
 

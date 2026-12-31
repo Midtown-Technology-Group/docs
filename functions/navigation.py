@@ -1,8 +1,9 @@
 """One editable installation layout. Navigation never grants access to a record."""
 from __future__ import annotations
 
-from bifrost import UserError, tables, workflow
+from bifrost import UserError, workflow
 
+from modules.record_tables import tables
 from modules import assets, docs_access
 
 TABLE = "docs-navigation"
