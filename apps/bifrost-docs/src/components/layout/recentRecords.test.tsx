@@ -34,6 +34,14 @@ describe("recent record isolation", () => {
     expect(window.localStorage.getItem("bifrost-docs-recent")).toBeNull();
   });
 
+  it("resolves racks, which are not catalog records", async () => {
+    trackRecentRecord("user-a", { id: "r1", kind: "racks", name: "Cached", organizationId: "org-a" });
+    mocks.get.mockResolvedValue({ id: "r1", data: { organization_id: "org-a", name: "Rack A1" } });
+    view("user-a");
+    expect(await screen.findByText("Rack A1")).toBeInTheDocument();
+    expect(mocks.get).toHaveBeenCalledWith("docs-racks", "r1", "org-a");
+  });
+
   it("does not display denied or deleted cached records", async () => {
     trackRecentRecord("user-a", { id: "allowed", kind: "documents", name: "Cached allowed", organizationId: "org-a" });
     trackRecentRecord("user-a", { id: "denied", kind: "documents", name: "Cached denied", organizationId: "org-a" });

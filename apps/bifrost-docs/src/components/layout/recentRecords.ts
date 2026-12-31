@@ -10,13 +10,13 @@ const STORAGE_PREFIX = "bifrost-docs-recent:";
 export const RECENT_RECORDS_EVENT = "bifrost-docs-recent-updated";
 const MAX_ITEMS = 10;
 const EMPTY_ORGANIZATIONS: DocsOrganization[] = [];
-type ResolvableRecentRecord = RecentRecord & { kind: CatalogKind };
+type ResolvableRecentRecord = RecentRecord & { kind: CatalogKind | "racks" };
 type OrganizationRecentRecord = RecentRecord & { kind: "organizations" };
 
 function storageKey(viewerId: string) { return `${STORAGE_PREFIX}${viewerId}`; }
 
 function belongsToScope(item: RecentRecord, organizationId: string): item is ResolvableRecentRecord {
-  return isCatalogKind(item.kind) && (!organizationId || item.organizationId === organizationId);
+  return (isCatalogKind(item.kind) || item.kind === "racks") && (!organizationId || item.organizationId === organizationId);
 }
 
 function isOrganizationRecent(item: RecentRecord, organizationId: string): item is OrganizationRecentRecord {
@@ -110,8 +110,7 @@ export function useRecentRecords() {
       }
       try {
         if (!belongsToScope(item, organizationId)) return null;
-        const entry = catalogEntry(item.kind);
-        const document = await tables.get(entry.table, item.id, item.organizationId);
+        const document = await tables.get(item.kind === "racks" ? "docs-racks" : catalogEntry(item.kind).table, item.id, item.organizationId);
         if (!document || !current() || document.data?.organization_id !== item.organizationId) return null;
         const name = typeof document.data?.name === "string" && document.data.name.trim() ? document.data.name : null;
         return name ? { ...item, name } : null;

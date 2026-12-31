@@ -137,7 +137,7 @@ workflows:
     path: functions/catalog.py
     function_name: docs_search_catalog
     type: tool
-    description: "Search authorized Bifrost Docs documents, configurations, locations, domains, SSL certificates, flexible assets, and password metadata without revealing secrets."
+    description: "Search authorized Bifrost Docs documents, configurations, locations, domains, SSL certificates, flexible assets, racks, rack equipment, and password metadata without revealing secrets."
     category: Bifrost Docs
     access_level: role_based
     role_names: ["Bifrost Docs Reader", "Bifrost Docs Editor", "Bifrost Docs Administrator"]

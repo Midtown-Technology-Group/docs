@@ -8,6 +8,7 @@ and linked asset, always in sorted order, so moves cannot deadlock.
 
 from __future__ import annotations
 
+import re
 import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
@@ -24,12 +25,14 @@ LOCATIONS_TABLE = "docs-locations"
 AUDIT_TABLE = "docs-audit-events"
 TYPE_KEY = "racks"
 _PAGE = 500
+# The SDK places IDs in request paths, so nothing that could change the path may pass.
+_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 def _id(value: Any, noun: str) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > 128:
-        raise UserError(f"Choose a {noun}")
-    return value.strip()
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise UserError(f"Choose a valid {noun}")
+    return value
 
 
 async def _require_editor(organization_id: Any) -> str:
@@ -196,11 +199,14 @@ async def docs_delete_rack_device(organization_id: str, device_id: str) -> dict[
 @workflow(name="docs_save_rack_cable", description="Connect two device ports, or edit a cable, allowing one cable per port.", category="Bifrost Docs")
 async def docs_save_rack_cable(organization_id: str, values: dict[str, Any], cable_id: str | None = None) -> dict[str, Any]:
     org = await _require_editor(organization_id)
-    planned = racks.clean_cable(await _get(CABLES_TABLE, org, cable_id, "cable") if cable_id else None, values)
-    async with _locked(org, ("rack-cable", cable_id), ("rack-device", planned["a_device_id"]), ("rack-device", planned["b_device_id"])):
+    known = await _get(CABLES_TABLE, org, cable_id, "cable") if cable_id else None
+    planned = racks.clean_cable(known, values)
+    # Deleting a device deletes its cables, so a cable being moved off it holds that device too.
+    devices = {row[end] for row in (known or {}, planned) for end in ("a_device_id", "b_device_id") if end in row}
+    async with _locked(org, ("rack-cable", cable_id), *(("rack-device", device_id) for device_id in devices)):
         before = await _get(CABLES_TABLE, org, cable_id, "cable") if cable_id else None
         cable = racks.clean_cable(before, values)
-        if any(cable[end] != planned[end] for end in racks.CABLE_ENDS):
+        if any(cable[end] != planned[end] or (before or {}).get(end) != (known or {}).get(end) for end in racks.CABLE_ENDS):
             raise UserError("This cable was moved while you were editing it. Refresh and try again.")
         ends = {}
         for end in ("a", "b"):

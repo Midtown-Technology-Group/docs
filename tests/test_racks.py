@@ -243,6 +243,41 @@ def test_records_of_another_organization_are_out_of_reach(store):
             run(call)
 
 
+BAD_ID = "../../docs-passwords/documents/secret"
+
+
+@pytest.mark.parametrize("bad", [BAD_ID, "..", "a/b", "a%2fb", "a?scope=x", "a#b", "", "a\n", 7])
+def test_ids_that_could_reach_another_table_are_refused(store, bad):
+    a = device("A", ports=NETWORK)
+    calls = [
+        workflows.docs_delete_rack(ORG, bad), workflows.docs_delete_rack_device(ORG, bad), workflows.docs_delete_rack_cable(ORG, bad), workflows.docs_delete_rack_device_type(bad),
+        workflows.docs_save_rack_cable(ORG, {"a_device_id": a, "a_port": "eth0", "b_device_id": bad, "b_port": "eth0"}),
+    ]
+    if bad:  # an empty ID means a new or cleared value in a save
+        calls += [
+            workflows.docs_save_rack(ORG, {"name": "R"}, bad), workflows.docs_save_rack_device(ORG, {"name": "D"}, bad), workflows.docs_save_rack_cable(ORG, {"label": "C"}, bad),
+            workflows.docs_save_rack_device_type({"name": "T"}, bad), workflows.docs_save_rack(ORG, {"name": "R", "location_id": bad}),
+            workflows.docs_save_rack_device(ORG, {"name": "D", "asset_id": bad}), workflows.docs_save_rack_device(ORG, {"name": "D", "rack_id": bad, "position_u": 1}),
+        ]
+    calls.append(workflows.docs_save_rack(bad, {"name": "R"}))
+    before = {name: dict(rows) for name, rows in store.rows.items() if rows}
+    for call in calls:
+        with pytest.raises(UserError):
+            run(call)
+    assert {name: rows for name, rows in store.rows.items() if rows} == before
+
+
+def test_moving_a_cable_holds_the_device_it_leaves(store, monkeypatch):
+    # Deleting that device deletes its cables, and must not delete one already moved off it.
+    a, b, c = (device(name, ports=NETWORK) for name in "ABC")
+    link = cable(a, b)
+    held = []
+    real = record_journal.exclusive
+    monkeypatch.setattr(record_journal, "exclusive", lambda org, kind, record_id: held.append((kind, record_id)) or real(org, kind, record_id))
+    run(workflows.docs_save_rack_cable(ORG, {"a_device_id": c}, link))
+    assert {("rack-device", item) for item in (a, b, c)} | {("rack-cable", link)} == set(held)
+
+
 WRITES = [
     lambda: workflows.docs_save_rack(ORG, {"name": "R"}), lambda: workflows.docs_delete_rack(ORG, "r"),
     lambda: workflows.docs_save_rack_device(ORG, {"name": "D"}), lambda: workflows.docs_delete_rack_device(ORG, "d"),

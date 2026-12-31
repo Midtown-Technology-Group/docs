@@ -142,6 +142,48 @@ describe("rack equipment", () => {
   });
 });
 
+describe("editing", () => {
+  it("sends only what changed, and nothing when nothing did", async () => {
+    open("/org/org-a/racks/r1?device=server");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit or move" }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "Checked" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save equipment" }));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledWith("docs_save_rack_device", { organization_id: "org-a", device_id: "server", values: { notes: "Checked" } }));
+    mocks.run.mockClear();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit or move" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save equipment" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit equipment" })).toBeNull());
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+
+  it("keeps a cable's direction when it is edited from the other end", async () => {
+    open("/org/org-a/racks/r1?device=server");
+    fireEvent.click(await screen.findByRole("button", { name: "Cable on eth0" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit cable" }));
+    fireEvent.change(within(screen.getByRole("dialog", { name: "Edit cable" })).getByLabelText("Label"), { target: { value: "C-9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save cable" }));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledWith("docs_save_rack_cable", { organization_id: "org-a", cable_id: "c1", values: { label: "C-9" } }));
+  });
+
+  it("does not save the equipment when the asset search is submitted", async () => {
+    open("/org/org-a/racks/r1?device=server");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit or move" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose record" }));
+    fireEvent.submit((await screen.findByRole("textbox", { name: "Search query" })).closest("form")!);
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Edit equipment", hidden: true })).toBeInTheDocument();
+  });
+
+  it("closes only the innermost dialog on Escape", async () => {
+    open("/org/org-a/racks/r1?device=server");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit or move" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit equipment" });
+    fireEvent(dialog, new Event("cancel", { bubbles: true, cancelable: true }));
+    expect(screen.queryByRole("dialog", { name: "Edit equipment" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "server" })).toBeInTheDocument();
+  });
+});
+
 describe("rack lists", () => {
   it("shows one organization's racks and the equipment without a place", async () => {
     open("/org/org-a/racks");

@@ -22,15 +22,26 @@ const number = (value: string) => value.trim() ? Number(value) : null;
 const show = (value: string | number | null | undefined) => value === null || value === undefined ? "" : String(value);
 export const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+/** Only what this edit changed, so a save never undoes someone else's change to another field. */
+function changes(original: object | undefined, values: Record<string, unknown>) {
+  if (!original) return values;
+  const before = original as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key] ?? null)));
+}
+
 /** One save at a time; a failure stays in the dialog with everything the user typed. */
-function useSubmit(ref: string, onSaved: (id: string) => void) {
+function useSubmit(ref: string, onSaved: (id: string) => void, editing = "") {
   const workflow = useWorkflowMutation<{ id: string }>(ref);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const submit = async (build: () => Record<string, unknown>) => {
     if (saving) return;
     setSaving(true); setError("");
-    try { const result = await workflow.mutate(build()); onSaved(result.id); }
+    try {
+      const params = build();
+      if (editing && !Object.keys(params.values as object).length) { onSaved(editing); return; }
+      const result = await workflow.mutate(params); onSaved(result.id);
+    }
     catch (failure) { setError(errorText(failure)); }
     finally { setSaving(false); }
   };
@@ -43,7 +54,11 @@ function FormDialog({ id, title, description, saving, error, submitLabel, disabl
 }) {
   return <BfDialog open onOpenChange={open => { if (!open && !saving) onClose(); }} title={title} description={description}
     footer={<><BfButton variant="secondary" disabled={saving} onClick={onClose}>Cancel</BfButton><BfButton type="submit" form={id} disabled={saving || disabled}>{saving ? "Saving…" : submitLabel}</BfButton></>}>
-    <form id={id} className="editor-form" onSubmit={(event: FormEvent) => { event.preventDefault(); onSubmit(); }}>
+    <form id={id} className="editor-form" onSubmit={(event: FormEvent) => {
+      event.preventDefault();
+      // React also delivers submits from the record picker's own form, which opens from inside this one.
+      if (event.target === event.currentTarget) onSubmit();
+    }}>
       {error && <BfAlert tone="danger" title="Could not save">{error}</BfAlert>}
       {children}
     </form>
@@ -58,14 +73,15 @@ export function RackDialog({ organizationId, rack, locations, onClose, onSaved }
     room: show(rack?.room), serial: show(rack?.serial_number), tag: show(rack?.asset_tag), power: show(rack?.power_capacity_w), notes: show(rack?.notes),
   });
   const set = (patch: Partial<typeof form>) => setForm(current => ({ ...current, ...patch }));
-  const { submit, saving, error } = useSubmit(RACK_WORKFLOWS.saveRack, onSaved);
+  const { submit, saving, error } = useSubmit(RACK_WORKFLOWS.saveRack, onSaved, rack?.id);
+  const [original] = useState(rack);
   const options = locations.map(item => ({ value: item.id, label: item.name }));
   if (form.location && !options.some(item => item.value === form.location)) options.push({ value: form.location, label: "Unavailable location" });
   return <FormDialog id="rack-form" title={rack ? "Edit rack" : "New rack"} saving={saving} error={error} submitLabel={rack ? "Save rack" : "Create rack"} disabled={!form.name.trim()} onClose={onClose}
-    onSubmit={() => submit(() => ({ organization_id: organizationId, ...(rack ? { rack_id: rack.id } : {}), values: {
+    onSubmit={() => submit(() => ({ organization_id: organizationId, ...(rack ? { rack_id: rack.id } : {}), values: changes(original, {
       name: form.name, status: form.status, height_u: number(form.height), top_down: form.topDown, location_id: text(form.location), room: text(form.room),
       serial_number: text(form.serial), asset_tag: text(form.tag), power_capacity_w: number(form.power), notes: text(form.notes),
-    } }))}>
+    }) }))}>
     <div className="editor-grid">
       <BfTextField label="Name" required autoFocus value={form.name} onChange={event => set({ name: event.target.value })} />
       <BfSelect label="Status" options={RACK_STATUSES} value={form.status} onValueChange={status => set({ status })} />
@@ -129,7 +145,8 @@ export function DeviceDialog({ organizationId, device, placement, data, onClose,
     face: device?.face ?? placement?.face ?? "front" as Face, asset: device?.asset_id ?? "", serial: show(device?.serial_number), tag: show(device?.asset_tag), notes: show(device?.notes),
   });
   const set = (patch: Partial<typeof form>) => setForm(current => ({ ...current, ...patch }));
-  const { submit, saving, error } = useSubmit(RACK_WORKFLOWS.saveDevice, onSaved);
+  const { submit, saving, error } = useSubmit(RACK_WORKFLOWS.saveDevice, onSaved, device?.id);
+  const [original] = useState(device);
   const templates = useMemo(() => new Map<string, Hardware>([
     ...data.hardware.map(item => [item.id, item] as const), ...GENERIC_HARDWARE.map((item, index) => [`generic:${index}`, item] as const),
   ]), [data.hardware]);
@@ -164,10 +181,10 @@ export function DeviceDialog({ organizationId, device, placement, data, onClose,
   const full = Boolean(rack) && height > 0 && !open.length;
   return <FormDialog id="rack-device-form" title={device ? "Edit equipment" : "Add equipment"} saving={saving} error={error} submitLabel={device ? "Save equipment" : "Add equipment"}
     disabled={!hardware.name.trim() || full} onClose={onClose}
-    onSubmit={() => submit(() => ({ organization_id: organizationId, ...(device ? { device_id: device.id } : {}), values: {
+    onSubmit={() => submit(() => ({ organization_id: organizationId, ...(device ? { device_id: device.id } : {}), values: changes(original, {
       ...hardwareValues(hardware), status: form.status, rack_id: rack ? rack.id : null, position_u: rack && height > 0 ? position : null, face: form.face,
       asset_id: text(form.asset), serial_number: text(form.serial), asset_tag: text(form.tag), notes: text(form.notes),
-    } }))}>
+    }) }))}>
     {!device && <BfCombobox label="Start from" placeholder="Choose hardware, or fill in the details" clearable options={templateOptions} value={source} onValueChange={choose} />}
     <HardwareFields form={hardware} set={patch => setHardware(current => ({ ...current, ...patch }))}>
       <BfSelect label="Rack" options={[{ value: NONE, label: "Not in a rack" }, ...data.racks.map(item => ({ value: item.id, label: item.name }))]} value={form.rack} onValueChange={value => set({ rack: value })} />
@@ -195,7 +212,10 @@ export function CableDialog({ organizationId, device, port, cable, data, onClose
     label: show(cable?.label), color: show(cable?.color), length: cable?.length_cm ? String(cable.length_cm / 100) : "", notes: show(cable?.notes),
   });
   const set = (patch: Partial<typeof form>) => setForm(current => ({ ...current, ...patch }));
-  const { submit, saving, error } = useSubmit(RACK_WORKFLOWS.saveCable, onSaved);
+  const { submit, saving, error } = useSubmit(RACK_WORKFLOWS.saveCable, onSaved, cable?.id);
+  const [original] = useState(cable);
+  // Edited from its B end, a cable keeps its orientation.
+  const [nearSide, farSide] = cable && cable.b_device_id === device.id && cable.b_port === port ? ["b", "a"] : ["a", "b"];
   const inUse = useMemo(() => cablesByPort(data.cables), [data.cables]);
   const openPorts = (item: RackDevice) => item.ports.filter(entry => {
     const taken = inUse.get(portKey(item.id, entry.name));
@@ -207,10 +227,10 @@ export function CableDialog({ organizationId, device, port, cable, data, onClose
   const power = near === "power-inlet" || near === "power-outlet";
   return <FormDialog id="rack-cable-form" title={cable ? "Edit cable" : "Connect port"} description={`${device.name}, ${port}`} saving={saving} error={error} submitLabel={cable ? "Save cable" : "Connect"}
     disabled={!form.device || !form.port} onClose={onClose}
-    onSubmit={() => submit(() => ({ organization_id: organizationId, ...(cable ? { cable_id: cable.id } : {}), values: {
-      a_device_id: device.id, a_port: port, b_device_id: form.device, b_port: form.port, kind: form.kind, status: form.status, label: text(form.label), color: text(form.color),
+    onSubmit={() => submit(() => ({ organization_id: organizationId, ...(cable ? { cable_id: cable.id } : {}), values: changes(original, {
+      [`${nearSide}_device_id`]: device.id, [`${nearSide}_port`]: port, [`${farSide}_device_id`]: form.device, [`${farSide}_port`]: form.port, kind: form.kind, status: form.status, label: text(form.label), color: text(form.color),
       length_cm: form.length.trim() ? Math.round(Number(form.length) * 100) : null, notes: text(form.notes),
-    } }))}>
+    }) }))}>
     <div className="editor-grid">
       <BfCombobox label="Connect to" placeholder="Choose equipment" emptyText="No equipment has an open matching port." options={devices} value={form.device} onValueChange={value => set({ device: value, port: "" })} />
       <BfSelect label="Port" searchable disabled={!far} placeholder="Choose a port" options={far ? openPorts(far).map(item => ({ value: item.name, label: item.name, description: labelOf(PORT_KINDS, item.kind) })) : []} value={form.port} onValueChange={value => set({ port: value })} />
@@ -226,9 +246,10 @@ export function CableDialog({ organizationId, device, port, cable, data, onClose
 
 export function HardwareDialog({ item, copyOf, onClose, onSaved }: { item?: HardwareType; copyOf?: Hardware; onClose: () => void; onSaved: (id: string) => void }) {
   const [form, setForm] = useState(() => hardwareForm(item ?? (copyOf ? { ...copyOf, name: [copyOf.manufacturer, copyOf.model].filter(Boolean).join(" ") } : undefined)));
-  const { submit, saving, error } = useSubmit(RACK_WORKFLOWS.saveType, onSaved);
+  const { submit, saving, error } = useSubmit(RACK_WORKFLOWS.saveType, onSaved, item?.id);
+  const [original] = useState(item);
   return <FormDialog id="rack-hardware-form" title={item ? "Edit hardware" : "Add to hardware library"} description="Shared by every organization. Leave out customer names." saving={saving} error={error}
-    submitLabel="Save hardware" disabled={!form.name.trim()} onClose={onClose} onSubmit={() => submit(() => ({ ...(item ? { device_type_id: item.id } : {}), values: hardwareValues(form) }))}>
+    submitLabel="Save hardware" disabled={!form.name.trim()} onClose={onClose} onSubmit={() => submit(() => ({ ...(item ? { device_type_id: item.id } : {}), values: changes(original, hardwareValues(form)) }))}>
     <HardwareFields form={form} set={patch => setForm(current => ({ ...current, ...patch }))} nameLabel="Hardware name" />
   </FormDialog>;
 }

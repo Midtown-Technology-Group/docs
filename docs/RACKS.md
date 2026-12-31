@@ -54,6 +54,7 @@ succeed. The locks are the ones other record writes use, in `docs-record-writes`
 killed mid-write leaves its lock row, and that record refuses changes until a platform
 administrator deletes the row.
 
-Racks, equipment and cables are included in CSV exports and catalog search. They are not in
-runbooks, and the agents do not read them. There is no NetBox import and no tracing of a path
+Racks, equipment and cables are included in CSV exports. Catalog search, including the
+Documentation Agent's, finds racks and equipment. Runbooks do not include them, and the Staff
+Agent cannot edit them. There is no NetBox import and no tracing of a path
 through patch panels.

@@ -74,7 +74,7 @@ async def docs_list_organizations() -> dict[str, Any]:
 
 @tool(
     name="docs_search_catalog",
-    description="Search authorized Bifrost Docs documents, configurations, locations, domains, SSL certificates, flexible assets, and password metadata without revealing secrets.",
+    description="Search authorized Bifrost Docs documents, configurations, locations, domains, SSL certificates, flexible assets, racks, rack equipment, and password metadata without revealing secrets.",
 )
 async def docs_search_catalog(
     query: str,
