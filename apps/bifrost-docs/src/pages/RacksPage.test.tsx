@@ -157,6 +157,16 @@ describe("editing", () => {
     expect(mocks.run).not.toHaveBeenCalled();
   });
 
+  it("leaves the position alone when someone else rearranged the rack", async () => {
+    // "server" was opened at U3–4, which other equipment has since taken.
+    mocks.rows["docs-rack-devices"].push(device("newcomer", { position_u: 3 }));
+    open("/org/org-a/racks/r1?device=server");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit or move" }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "Checked" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save equipment" }));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledWith("docs_save_rack_device", { organization_id: "org-a", device_id: "server", values: { notes: "Checked" } }));
+  });
+
   it("sends a position with its rack, and a port with its device", async () => {
     open("/org/org-a/racks/r1?device=server");
     fireEvent.click(await screen.findByRole("button", { name: "Edit or move" }));

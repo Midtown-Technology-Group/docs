@@ -182,10 +182,13 @@ export function DeviceDialog({ organizationId, device, placement, data, onClose,
   const height = Number(hardware.height);
   const others = data.devices.filter(item => item.rack_id === form.rack && item.id !== device?.id);
   const open = rack && Number.isInteger(height) && height > 0 ? openPositions(rack, { u_height: height, full_depth: hardware.fullDepth, face: form.face }, others) : [];
+  // Equipment the user has not moved or resized stays where it is, even if others were rearranged meanwhile.
+  const settled = original && original.rack_id === (rack?.id ?? null) && original.face === form.face && original.position_u === form.position
+    && original.u_height === height && original.full_depth === hardware.fullDepth;
   // Changing height, depth or rack can close the chosen space; the nearest open one keeps the form valid.
-  const position = open.length ? nearest(open, form.position ?? rack!.height_u) : null;
+  const position = settled ? original.position_u : open.length ? nearest(open, form.position ?? rack!.height_u) : null;
   const moved = position !== null && form.position !== null && position !== form.position;
-  const full = Boolean(rack) && height > 0 && !open.length;
+  const full = Boolean(rack) && height > 0 && !settled && !open.length;
   return <FormDialog id="rack-device-form" title={device ? "Edit equipment" : "Add equipment"} saving={saving} error={error} submitLabel={device ? "Save equipment" : "Add equipment"}
     disabled={!hardware.name.trim() || full} onClose={onClose}
     onSubmit={() => submit(() => ({ organization_id: organizationId, ...(device ? { device_id: device.id } : {}), values: changes(original, {
@@ -198,7 +201,7 @@ export function DeviceDialog({ organizationId, device, placement, data, onClose,
       <BfSelect label="Status" options={DEVICE_STATUSES} value={form.status} onValueChange={status => set({ status })} />
       {rack && <BfSelect label="Mounted from" options={[{ value: "front", label: "Front" }, { value: "rear", label: "Rear" }]} value={form.face} onValueChange={face => set({ face: face as Face })} />}
       {rack && height > 0 && <BfSelect label="Position" placeholder="No open space" disabled={!open.length} error={full ? `No open ${height}U space in this rack` : undefined} hint={moved ? "Moved to the nearest space that fits" : undefined}
-        options={[...open].reverse().map(value => ({ value: String(value), label: positionLabel(rack, { position_u: value, u_height: height }) }))}
+        options={[...new Set(position === null ? open : [...open, position])].sort((a, b) => b - a).map(value => ({ value: String(value), label: positionLabel(rack, { position_u: value, u_height: height }) }))}
         value={position === null ? "" : String(position)} onValueChange={value => set({ position: Number(value) })} />}
       <BfTextField label="Serial number" value={form.serial} onChange={event => set({ serial: event.target.value })} />
       <BfTextField label="Asset tag" value={form.tag} onChange={event => set({ tag: event.target.value })} />
